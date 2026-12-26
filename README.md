@@ -1,0 +1,15 @@
+# Zia ul Ilm academy app
+
+Quran and hifz academy management: student profiles, daily sabaq / sabqi / manzil
+log, learning curve, classes, teachers, parents, awards with share links.
+
+- `web/` the website (plain HTML/CSS/JS, no build step). Supabase URL and
+  publishable key are in `web/config.js`.
+- `supabase/migrations/0001_init.sql` database tables and security rules.
+- `supabase/functions/manage-login/` makes kids' username + PIN logins.
+- `supabase/SETUP.md` setup steps.
+- `netlify.toml` Netlify serves the `web/` folder.
+
+## Roles
+Principal (first account to sign up), teacher, parent: email sign-up, approved by the principal.
+Student: username + 6-digit PIN made by the principal.

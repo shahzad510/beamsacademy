@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zia ul Ilm</title>
+<meta name="description" content="Zia ul Ilm Quran and hifz academy: student progress, sabaq, sabqi, manzil and awards.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="gate" id="splash"><div>
+ <img class="logo" src="logo.svg" alt="Zia ul Ilm logo: light rays behind an open Quran">
+ <p class="arn">ضياء العلم</p><h1>Zia ul Ilm</h1><p class="sub">Quran and hifz academy</p>
+ <p class="load" id="load">Loading…</p>
+ <div id="gateBox"></div>
+</div></section>
+
+<div id="app" hidden>
+<header><div class="wrap">
+ <div class="top"><img src="logo.svg" alt="" width="58" height="58"><h1>Zia ul Ilm</h1>
+  <div class="who"><span><b id="whoName"></b><br><span class="r" id="whoRole"></span></span><button class="sm" id="signOut">Sign out</button></div></div>
+ <nav id="nav"></nav>
+</div></header>
+<main class="wrap" id="main"></main>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast"></div>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
