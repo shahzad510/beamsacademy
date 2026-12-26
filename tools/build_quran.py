@@ -10,7 +10,7 @@ OTHER      a second copy of the text, {"1:1": "..."}; every ayah that differs is
 
 Nothing is written unless every check passes. The Quran text is copied as it is.
 """
-import argparse, hashlib, json, pathlib, re, shutil, sqlite3, sys, unicodedata
+import argparse, hashlib, json, pathlib, re, shutil, sqlite3, sys, unicodedata, tempfile, zipfile
 
 AYAHS = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6]
 # Para starts of the Indo-Pak print. Seven of them differ from the Madinah print.
@@ -29,10 +29,21 @@ def rows(db, table):
 LETTERS = {"\uf61f": "\u0627", "\uf658": "\u0648\u0644\u06cc\u062a\u0644\u0637\u0641", "\uf664": "\u0646\u062b\u06cc", "\uf665": "\u0646\u062b\u06cc",
            "\uf666": "\u062b\u0644\u062b\u06cc", "\uf667": "\u0644\u06cc", "\uf668": "\u0641\u06cc", "\uf669": "\u0643\u06cc"}
 
+def unzipped(path, tmp):
+    """The library's downloads are zips with one file inside. Take either the zip or the file."""
+    if not zipfile.is_zipfile(path): return path
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist() if not n.endswith("/") and not n.startswith("__MACOSX")]
+        if len(names) != 1: sys.exit(f"{path} has {len(names)} files inside, expected 1")
+        to = pathlib.Path(tmp) / f"{len(list(pathlib.Path(tmp).iterdir()))}{pathlib.PurePath(names[0]).suffix}"; to.write_bytes(z.read(names[0])); return str(to)
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("layout"); ap.add_argument("words"); ap.add_argument("font")
     ap.add_argument("--compare"); ap.add_argument("--tarjama"); ap.add_argument("--tarjama-name"); ap.add_argument("--tarjama-link", default=""); ap.add_argument("--fixes", default=str(pathlib.Path(__file__).parent / "print_fixes.json")); ap.add_argument("--out", default=str(pathlib.Path(__file__).parent.parent / "web" / "quran"))
     a = ap.parse_args(); bad = []
+    tmp = tempfile.TemporaryDirectory()
+    for k in ("layout", "words", "font", "tarjama"):
+        if getattr(a, k): setattr(a, k, unzipped(getattr(a, k), tmp.name))
 
     words = {}
     for r in rows(a.words, "words"):
