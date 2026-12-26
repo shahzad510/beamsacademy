@@ -32,3 +32,8 @@ Find both with the **Connect** button at the top of the project, or in **Project
 - Teachers and parents sign up themselves (email, later Google/Facebook). They wait as "pending" until the principal approves them and links them to a teacher record or to their children.
 - Kids get a **username + 6-digit PIN** from the principal. No email needed.
 - Graduated students stay in the records with status "graduated".
+
+## Fixing a student login that shows as "pending"
+Older copies of `manage-login` could leave a new student login pending. With the current
+`manage-login` deployed, open that student's **Edit** form, type the same username and a PIN,
+and press **Save**: the login gets linked. Or run `repair/link_student_login.sql`.

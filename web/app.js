@@ -226,10 +226,13 @@ function vClasses(){
   ${!D.classes.length ? '<div class="empty" style="margin-top:14px">No classes yet. Press “Add class”.</div>' : ''}`;
 }
 function vPeople(){
-  const rows = D.profiles.filter(p => p.role !== 'student' && p.id !== me.id).sort((a,b) => (a.role==='pending'?0:1)-(b.role==='pending'?0:1));
+  const isKid = p => (p.email || '').endsWith('@' + C.KID_DOMAIN);
+  const strays = D.profiles.filter(p => isKid(p) && p.role !== 'student');
+  const rows = D.profiles.filter(p => p.role !== 'student' && p.id !== me.id && !isKid(p)).sort((a,b) => (a.role==='pending'?0:1)-(b.role==='pending'?0:1));
   const linked = p => p.role === 'teacher' ? (tch(p.teacher_id)?.name || 'No teacher record') : p.role === 'parent' ? (D.links.filter(l => l.parent_id === p.id).map(l => stu(l.student_id)?.name).filter(Boolean).join(', ') || 'No children linked') : '';
   return `<div class="bar"><h2 class="grow">Accounts</h2></div>
   <p class="muted">Teachers and parents make their own accounts. Approve them here and link them to a teacher record or to their children. Student logins are made from each student's Edit form.</p>
+  ${strays.length ? `<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><b>${strays.length} student login${strays.length>1?'s are':' is'} not linked to a student:</b> ${strays.map(p => esc((p.email||'').split('@')[0])).join(', ')}.<br>To fix: open that student's Edit form, type the same username and a PIN, and press Save.</div>` : ''}
   ${rows.length ? `<table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked to</th><th></th></tr></thead><tbody>${rows.map(p => `<tr><td><b>${esc(p.full_name||'—')}</b></td><td>${esc(p.email||'')}</td><td>${p.role==='pending'?'<span class="badge">Waiting</span>':esc(ROLE[p.role]||p.role)}</td><td>${esc(linked(p))}</td><td><button class="sm ${p.role==='pending'?'pri':''}" data-a="editPerson" data-id="${esc(p.id)}">${p.role==='pending'?'Approve':'Edit'}</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No other accounts yet. Share the app link with your teachers and ask them to create an account.</div>'}`;
 }
 function vKids(){
@@ -322,7 +325,7 @@ const field = (name, label, val, type='text', extra='') => `<label class="${extr
 const select = (name, label, opts, val, extra='') => `<label class="${extra}">${label}<select name="${name}">${opts.map(([v,t]) => `<option value="${esc(v)}" ${String(val ?? '') === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
 const gradeOpts = [['','—'],[4,'Excellent'],[3,'Good'],[2,'Average'],[1,'Weak']];
 function open(html, onSave, onDelete){
-  dlg.innerHTML = `<form method="dialog">${html}<p class="err full" id="ferr"></p><div class="acts">${onDelete ? '<button type="button" class="dang" id="fdel" style="margin-right:auto">Delete</button>' : ''}<button type="button" id="fcan">Cancel</button><button class="pri" id="fsave">Save</button></div></form>`;
+  dlg.innerHTML = `<form method="dialog" autocomplete="off">${html}<p class="err full" id="ferr"></p><div class="acts">${onDelete ? '<button type="button" class="dang" id="fdel" style="margin-right:auto">Delete</button>' : ''}<button type="button" id="fcan">Cancel</button><button class="pri" id="fsave">Save</button></div></form>`;
   const f = dlg.querySelector('form');
   f.onsubmit = async e => { e.preventDefault(); const b = $('#fsave'); b.disabled = true; b.textContent = 'Saving…';
     try { const res = await onSave(Object.fromEntries(new FormData(f)), f); if (typeof res === 'string') $('#ferr').textContent = res; else { dlg.close(); await refresh(); } }
@@ -381,9 +384,11 @@ function personForm(pid){
   const p = D.profiles.find(x => x.id === pid), kids = D.links.filter(l => l.parent_id === pid).map(l => l.student_id);
   open(`<h3>${esc(p.full_name || p.email)}</h3><p class="full muted" style="margin:0">${esc(p.email||'')}</p>
    ${select('role','Role',[['pending','Waiting (no access)'],['teacher','Teacher'],['parent','Parent'],['principal','Principal (full access)']],p.role,'full')}
+   <label class="chk full"><input type="checkbox" name="confirmP">If giving the Principal role: yes, give this person full access to everything</label>
    ${select('teacher_id','If teacher: which teacher record',[['','—'],...D.teachers.map(t => [t.id,t.name])],p.teacher_id,'full')}
    <fieldset><legend>If parent: their children</legend>${D.students.filter(s => s.status !== 'left').sort(byName).map(s => `<label class="chk"><input type="checkbox" name="kid_${esc(s.id)}" ${kids.includes(s.id)?'checked':''}>${esc(s.name)}</label>`).join('') || '<span class="muted">No students yet</span>'}</fieldset>`,
    async d => {
+     if (d.role === 'principal' && p.role !== 'principal' && !d.confirmP) return 'Principal gets full access to everything. Tick the box to confirm, or pick another role.';
      if (d.role === 'teacher' && !d.teacher_id) return 'Pick the teacher record for this account (add the teacher first if needed).';
      await q(sb.from('profiles').update({ role: d.role, teacher_id: d.role === 'teacher' ? d.teacher_id : null }).eq('id', pid), 'Saving');
      const want = d.role === 'parent' ? Object.keys(d).filter(k => k.startsWith('kid_')).map(k => k.slice(4)) : [];
@@ -393,6 +398,7 @@ function personForm(pid){
    },
    () => q(sb.from('profiles').update({ role: 'pending', teacher_id: null }).eq('id', pid), 'Removing access'));
   $('#fdel').textContent = 'Remove access';
+  dlg.querySelector('[name=role]').value = p.role;
 }
 function parasForm(sid){
   const s = stu(sid);

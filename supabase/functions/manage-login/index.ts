@@ -53,14 +53,37 @@ Deno.serve(async (req) => {
     if (!/^[a-z0-9._-]{3,30}$/.test(user)) return reply({ error: "Username: 3 to 30 letters or numbers, no spaces." }, 400);
     if (!pinOk) return reply({ error: "PIN must be 6 to 8 digits." }, 400);
     if (existing) return reply({ error: "This student already has a login. Reset the PIN instead." }, 409);
-    const { data, error } = await admin.auth.admin.createUser({
-      email: `${user}@${KID_DOMAIN}`,
-      password: String(pin),
-      email_confirm: true,
-      app_metadata: { role: "student", student_id, full_name: student.name },
-    });
-    if (error) return reply({ error: /already/i.test(error.message) ? "That username is taken." : error.message }, 400);
-    return reply({ ok: true, user_id: data.user?.id, username: user });
+    const email = `${user}@${KID_DOMAIN}`;
+
+    // An earlier attempt may have left an unlinked, pending login with this
+    // username. If so, reuse it instead of failing.
+    const { data: orphan } = await admin.from("profiles").select("id").eq("email", email).eq("role", "pending").is("student_id", null).maybeSingle();
+    let userId: string | undefined = orphan?.id;
+    let created = false;
+    if (userId) {
+      const { error } = await admin.auth.admin.updateUserById(userId, {
+        password: String(pin), app_metadata: { role: "student", student_id, full_name: student.name },
+      });
+      if (error) return reply({ error: error.message }, 400);
+    } else {
+      const { data, error } = await admin.auth.admin.createUser({
+        email, password: String(pin), email_confirm: true,
+        app_metadata: { role: "student", student_id, full_name: student.name },
+      });
+      if (error) return reply({ error: /already/i.test(error.message) ? "That username is taken." : error.message }, 400);
+      userId = data.user?.id; created = true;
+    }
+    if (!userId) return reply({ error: "Could not make the login." }, 500);
+
+    // Set the profile directly: the sign-up trigger may not see app_metadata.
+    const { error: pErr } = await admin.from("profiles").upsert({
+      id: userId, role: "student", student_id, full_name: student.name, email,
+    }, { onConflict: "id" });
+    if (pErr) {
+      if (created) await admin.auth.admin.deleteUser(userId);
+      return reply({ error: "Could not link the login to the student: " + pErr.message }, 500);
+    }
+    return reply({ ok: true, user_id: userId, username: user });
   }
 
   if (action === "reset_pin") {
