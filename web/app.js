@@ -690,7 +690,7 @@ $('#main').addEventListener('change', async e => {
   const mv = e.target.dataset.move;
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
-mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canTeach: () => isP() || isT(), userId: () => me?.id, rerender: () => render(),
+mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,
   afterSave: async sids => {
     for (const sid of sids) delete D.lessons[sid];

@@ -33,6 +33,15 @@ create table if not exists public.word_marks (
 );
 create index if not exists word_marks_student on public.word_marks (student_id);
 
+-- Only the student's own class teacher may add or change marks.
+-- The principal, the student and the parents can see them.
+create or replace function public.is_class_teacher(sid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from profiles p join classes c on c.teacher_id = p.teacher_id join students s on s.class_id = c.id
+    where p.id = auth.uid() and p.role = 'teacher' and s.id = sid)
+$$;
+
 alter table public.recitations enable row level security;
 alter table public.word_marks  enable row level security;
 
@@ -43,11 +52,11 @@ drop policy if exists "marks read"         on public.word_marks;
 drop policy if exists "marks insert"       on public.word_marks;
 drop policy if exists "marks delete"       on public.word_marks;
 create policy "recitations read"   on public.recitations for select to authenticated using (public.can_see_student(student_id));
-create policy "recitations insert" on public.recitations for insert to authenticated with check (public.can_teach_student(student_id));
-create policy "recitations delete" on public.recitations for delete to authenticated using (public.can_teach_student(student_id));
+create policy "recitations insert" on public.recitations for insert to authenticated with check (public.is_class_teacher(student_id));
+create policy "recitations delete" on public.recitations for delete to authenticated using (public.is_class_teacher(student_id));
 create policy "marks read"         on public.word_marks for select to authenticated using (public.can_see_student(student_id));
-create policy "marks insert"       on public.word_marks for insert to authenticated with check (public.can_teach_student(student_id));
-create policy "marks delete"       on public.word_marks for delete to authenticated using (public.can_teach_student(student_id));
+create policy "marks insert"       on public.word_marks for insert to authenticated with check (public.is_class_teacher(student_id));
+create policy "marks delete"       on public.word_marks for delete to authenticated using (public.is_class_teacher(student_id));
 
 revoke all on public.recitations, public.word_marks from anon;
 grant select, insert, delete on public.recitations, public.word_marks to authenticated;
@@ -64,7 +73,7 @@ declare
   d   date := (r->>'lesson_date')::date;
   m int; a int;
 begin
-  if not public.can_teach_student(sid) then raise exception 'not allowed'; end if;
+  if not public.is_class_teacher(sid) then raise exception 'not allowed'; end if;
 
   select count(*) filter (where x->>'kind' in ('mistake','tajweed')), count(*) filter (where x->>'kind' = 'atkan')
     into m, a from jsonb_array_elements(coalesce(r->'marks','[]'::jsonb)) x;
@@ -95,5 +104,28 @@ begin
   where student_id = x.student_id and lesson_date = x.lesson_date;
 end $$;
 
+-- Changes one saved mark (new_kind null = remove it) and corrects the counts to match.
+create or replace function public.change_mark(rid uuid, s int, a int, w int, new_kind text, new_note text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare r recitations; old text; dm int; da int;
+begin
+  select * into r from recitations where id = rid for update;
+  if r.id is null or not public.is_class_teacher(r.student_id) then raise exception 'not allowed'; end if;
+  select kind into old from word_marks where recitation_id = rid and surah = s and ayah = a and word = w;
+  if old is null then raise exception 'mark not found'; end if;
+  if new_kind is null then
+    delete from word_marks where recitation_id = rid and surah = s and ayah = a and word = w;
+  else
+    update word_marks set kind = new_kind, note = nullif(new_note,'') where recitation_id = rid and surah = s and ayah = a and word = w;
+  end if;
+  da := (case when new_kind = 'atkan' then 1 else 0 end) - (case when old = 'atkan' then 1 else 0 end);
+  dm := (case when new_kind in ('mistake','tajweed') then 1 else 0 end) - (case when old in ('mistake','tajweed') then 1 else 0 end);
+  update recitations set mistakes = mistakes + dm, atkan = atkan + da where id = rid;
+  update lessons set mistakes = greatest(0, coalesce(mistakes,0) + dm), atkan = greatest(0, coalesce(atkan,0) + da)
+  where student_id = r.student_id and lesson_date = r.lesson_date;
+end $$;
+
+revoke all on function public.is_class_teacher(uuid), public.change_mark(uuid,int,int,int,text,text) from public, anon;
+grant execute on function public.is_class_teacher(uuid), public.change_mark(uuid,int,int,int,text,text) to authenticated, service_role;
 revoke all on function public.save_recitation(jsonb), public.delete_recitation(uuid) from public, anon;
 grant execute on function public.save_recitation(jsonb), public.delete_recitation(uuid) to authenticated, service_role;

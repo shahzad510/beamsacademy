@@ -165,7 +165,12 @@ button:disabled{opacity:.5;cursor:default}
 .ql{display:flex;justify-content:space-between;white-space:nowrap;min-height:2.15em}
 .ql.c{justify-content:center;gap:.28em}
 .mzin.measure .ql{width:max-content;justify-content:flex-start;gap:.2em}
-.ql.sn{font:700 16px/1 Figtree,sans-serif;align-items:center;direction:ltr;background:var(--green2);border-radius:8px;min-height:34px}
+.ql{border-bottom:1px solid light-dark(#d9cfae,#33443c)}.ql:last-child{border:0}
+.ql.sn{align-items:center;background:var(--green2)}
+.snm{font:700 .82em/1.4 Amiri,serif;padding:0 .5em;color:var(--green)}@media(prefers-color-scheme:dark){.snm{color:var(--gold)}}
+.mzhd{display:flex;justify-content:space-between;font:700 15px/1.6 Amiri,serif;border-bottom:2px solid var(--gold);padding:0 6px 4px;margin-bottom:2px}
+.mkw{font-family:IndoPak;font-weight:400;font-size:34px!important;line-height:1.9;text-align:center;margin:0}
+.mkb{display:grid;gap:8px}.mkb button{min-height:52px;font-size:17px;color:var(--ink)}.mkb .cur{outline:3px solid var(--green)}
 .qw{border-radius:5px;padding:0 .06em}
 .marking .qw{cursor:pointer}
 .m-mistake{background:light-dark(#f6b3ac,#8c2f28)}.m-atkan{background:light-dark(#ffd98a,#7a5a10)}.m-tajweed{background:light-dark(#bcd9f7,#24507a)}

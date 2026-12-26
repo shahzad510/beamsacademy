@@ -15,6 +15,7 @@ import argparse, hashlib, json, pathlib, re, shutil, sqlite3, sys, unicodedata
 AYAHS = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6]
 PARA_STARTS = ["1:1","2:142","2:253","3:93","4:24","4:148","5:82","6:111","7:88","8:41","9:93","11:6","12:53","15:1","17:1","18:75","21:1","23:1","25:21","27:56","29:46","33:31","36:28","39:32","41:47","46:1","51:31","58:1","67:1","78:1"]
 PAGES, LINES = 548, 16
+PRINT_OFFSET = 1   # the academy's print numbers Al-Fatihah as page 2
 
 def rows(db, table):
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True); c.row_factory = sqlite3.Row
@@ -22,7 +23,7 @@ def rows(db, table):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("layout"); ap.add_argument("words"); ap.add_argument("font")
-    ap.add_argument("--compare"); ap.add_argument("--out", default=str(pathlib.Path(__file__).parent.parent / "web" / "quran"))
+    ap.add_argument("--compare"); ap.add_argument("--fixes", default=str(pathlib.Path(__file__).parent / "print_fixes.json")); ap.add_argument("--out", default=str(pathlib.Path(__file__).parent.parent / "web" / "quran"))
     a = ap.parse_args(); bad = []
 
     words = {}
@@ -47,7 +48,7 @@ def main():
     lines = {}
     for r in rows(a.layout, "pages"): lines.setdefault(int(r["page_number"]), []).append(r)
     if sorted(lines) != list(range(1, PAGES + 1)): bad.append(f"pages are not 1 to {PAGES}")
-    placed, out, headers = [], {}, []
+    placed, out, headers, hdr = [], {}, [], []
     for p in sorted(lines):
         ls = sorted(lines[p], key=lambda r: int(r["line_number"])); page = []
         nums = [int(r["line_number"]) for r in ls]
@@ -55,8 +56,8 @@ def main():
         if 2 < p < PAGES and nums != list(range(1, LINES + 1)): bad.append(f"page {p}: {len(nums)} lines, expected {LINES}")
         for r in ls:
             k = r["line_type"]
-            if k == "surah_name": headers.append(int(r["surah_number"])); page.append({"t": "s", "s": int(r["surah_number"])})
-            elif k == "basmallah": page.append({"t": "b"})
+            if k == "surah_name": headers.append(int(r["surah_number"])); page.append({"t": "s", "s": int(r["surah_number"])}); hdr.append((p, page[-1]))
+            elif k == "basmallah": page.append({"t": "b"}); hdr.append((p, page[-1]))
             elif k == "ayah":
                 ids = range(int(r["first_word_id"]), int(r["last_word_id"]) + 1); placed += ids; ws = []
                 for i in ids:
@@ -69,6 +70,26 @@ def main():
         out[p] = page
     if placed != sorted(words): bad.append(f"words on the pages ({len(placed)}) are not exactly the words in the text ({len(words)}), in order")
     if headers != list(range(1, 115)): bad.append("surah headings are not 1 to 114 in order")
+
+    # The layout file does not say so, but most headings share their line with the bismillah.
+    # So a heading with no bismillah line after it carries one, except Al-Fatihah and At-Tawbah.
+    for i, (p, l) in enumerate(hdr):
+        if l["t"] == "s" and l["s"] not in (1, 9) and not (i + 1 < len(hdr) and hdr[i + 1][1]["t"] == "b"): l["b"] = 1
+
+    # Places where the academy's print ends a line with a lone waw that belongs to the next word.
+    fixes = json.loads(pathlib.Path(a.fixes).read_text())
+    for at in fixes["waw_at_line_end"]:
+        p, n = map(int, at.split(":")); p -= PRINT_OFFSET
+        a_, b_ = out[p][n - 1], out[p][n]; k, t = b_["w"][0][:2]; m = re.match("و[\u064b-\u0652]*", t)
+        if not m: bad.append(f"print fix {at}: the next line does not start with waw"); continue
+        a_["w"].append([k, m[0]]); b_["w"][0] = [k, t[m.end():]]
+
+    # every letter and sign must exist in the font, or it would be missing on screen
+    try: from fontTools.ttLib import TTFont
+    except ImportError: sys.exit("Please run: pip install fonttools brotli")
+    have = TTFont(a.font).getBestCmap()
+    gone = sorted({hex(ord(c)) for w in words.values() for c in w[3] if not c.isspace() and ord(c) not in have})
+    if gone: bad.append(f"the font has no shape for {gone}")
 
     # 3. against a second copy
     if a.compare:
@@ -96,7 +117,7 @@ def main():
         body = json.dumps({"from": lo, "pages": [out[p] for p in range(lo, hi + 1)]}, ensure_ascii=False, separators=(",", ":")).encode()
         (dst / f"para-{i+1:02}.json").write_bytes(body); sha.append({"from": lo, "to": hi, "sha": hashlib.sha256(body).hexdigest()})
     shutil.copy(a.font, dst / "indopak.woff2")
-    (dst / "meta.json").write_text(json.dumps({"pages": PAGES, "para": para, "surah": surah, "files": sha}, separators=(",", ":")))
+    (dst / "meta.json").write_text(json.dumps({"pages": PAGES, "offset": PRINT_OFFSET, "para": para, "surah": surah, "files": sha}, separators=(",", ":")))
     print(f"OK: 114 surahs, {len(seen)} ayahs, {len(words)} words, {PAGES} pages written to {dst}")
 
 def page_first(out, p):
