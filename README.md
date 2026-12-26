@@ -6,6 +6,7 @@ log, learning curve, classes, teachers, parents, awards with share links.
 - `web/` the website (plain HTML/CSS/JS, no build step). Supabase URL and
   publishable key are in `web/config.js`.
 - `supabase/migrations/0001_init.sql` database tables and security rules.
+- `supabase/migrations/0006_fees.sql` fees: payments, private screenshots, late reminders. Screens are in `web/fees.js`.
 - `supabase/functions/manage-login/` makes kids' username + PIN logins.
 - `supabase/SETUP.md` setup steps.
 - `netlify.toml` Netlify serves the `web/` folder.
