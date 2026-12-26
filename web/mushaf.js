@@ -138,11 +138,12 @@ async function draw(){
     return `<div class="mzpage ${rec ? 'marking' : ''}${tar ? ' tar' : ''}" data-p="${x}" dir="rtl" lang="ar"><div class="mzhd"><span>${PARA_Q[paraOf(x) - 1]} <i>${QD(paraOf(x))}</i></span><b>${QD(pn(x))}</b><span>${SURAH_Q[hs - 1]} <i>${QD(hs)}</i></span></div><div class="mzin">${body(lines, tar)}</div></div>`; };
   const cnt = k => rec ? Object.values(rec.marks).filter(m => k.includes(m.kind)).length : 0;
   const here = Object.values(wk).filter(m => m.page === p);
+  const side = $('#mzPages') && pageEl(p) ? $('#mzPages').scrollLeft : 0; // a mark must not move a zoomed page
   $('#mz').innerHTML = `
   <div class="mzbar"><a href="#${esc(backTo(me.sid))}">← ${first}</a>
    <button data-m="goto">Go to</button><button data-m="find">Search</button>
-   <button class="sm" data-m="zoom" aria-label="Text size">${me.zoom === 1 ? 'A+' : 'A−'}</button></div>
-  <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
+   </div>
+  <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button><button class="sm" data-m="zoom" data-z="-1" aria-label="Make the page smaller">A−</button><button class="sm" data-m="zoom" data-z="1" aria-label="Make the page bigger">A+</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
   ${rec ? `<div class="mzrec"><b>${SES[rec.session]}</b><span><i class="dot m-mistake"></i>${cnt(['mistake', 'tajweed'])} mistakes</span><span><i class="dot m-atkan"></i>${cnt(['atkan'])} stops</span><button class="sm pri" data-m="finish">Finish</button></div>` : ''}
   <div id="mzPages">${loaded.map(sheet).join('')}</div>
   ${me.auto ? `<div class="mzauto"><button data-m="pause" class="pri">${me.auto.on ? 'Pause' : 'Play'}</button><button data-m="slow" aria-label="Slower">−</button><span>${paceText(me.auto.lv)}</span><button data-m="fast" aria-label="Faster">+</button><button data-m="auto">Stop</button></div>` : `<div class="mznav"><button data-m="next" ${p >= meta.pages ? 'disabled' : ''}>← Next</button><b>Page ${pn(p)}</b><button data-m="prev" ${p <= 1 ? 'disabled' : ''}>Back →</button></div>`}
@@ -151,9 +152,8 @@ async function draw(){
    : `<div class="bar" style="margin-top:12px"><button data-m="hide" class="${me.hide ? 'on' : ''}">${me.hide ? 'Show all words' : 'Test myself: hide words'}</button>${me.hide ? '<span class="muted">Recite, then tap a word to check it.</span>' : ''}</div>`}
   ${waiting() ? `<div class="card" style="margin-top:12px;border-color:var(--gold)"><b>${waiting()} recitation${waiting() > 1 ? 's' : ''} waiting to be sent.</b> <button class="sm" data-m="flush">Send now</button></div>` : ''}
   ${!rec && here.length ? `<p class="note">Highlighted words had mistakes before. They fade with each clean recitation and clear after ${CLEAN}.${teach ? ' Press and hold one to change or remove it.' : ''}</p>` : ''}
-  ${teach && !rec && (hist[me.sid] || []).length ? `<details class="card" style="margin-top:12px"><summary>Recent recitations</summary>${hist[me.sid].slice(0, 8).map(r => `<div class="award"><div class="grow"><b>${SES[r.session]}</b>, ${r.from_page === r.to_page ? 'page ' + pn(r.from_page) : `pages ${pn(r.from_page)} to ${pn(r.to_page)}`}<br><span class="muted">${esc(r.lesson_date)}: ${r.mistakes} mistakes, ${r.atkan} stops</span></div><button class="sm dang" data-m="del" data-id="${esc(r.id)}">Remove</button></div>`).join('')}</details>` : ''}
-  <p class="note">Quran text and font: Indopak Nastaleeq by Ayman Siddiqui and R. Siddiqua. 16-line layout: <a href="https://qul.tarteel.ai/resources/mushaf-layout/indopak-16-lines-layout-taj-company" target="_blank" rel="noopener">Quranic Universal Library (Tarteel)</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted to this app's file format.${tarOn ? ` Word-by-word tarjama: ${meta.tarjama.link ? `<a href="${esc(meta.tarjama.link)}" target="_blank" rel="noopener">${esc(meta.tarjama.name)}</a>` : esc(meta.tarjama.name)}.` : ''}</p>`;
-  fit();
+  ${teach && !rec && (hist[me.sid] || []).length ? `<details class="card" style="margin-top:12px"><summary>Recent recitations</summary>${hist[me.sid].slice(0, 8).map(r => `<div class="award"><div class="grow"><b>${SES[r.session]}</b>, ${r.from_page === r.to_page ? 'page ' + pn(r.from_page) : `pages ${pn(r.from_page)} to ${pn(r.to_page)}`}<br><span class="muted">${esc(r.lesson_date)}: ${r.mistakes} mistakes, ${r.atkan} stops</span></div><button class="sm dang" data-m="del" data-id="${esc(r.id)}">Remove</button></div>`).join('')}</details>` : ''}`;
+  fit(); zoomButtons(); $('#mzPages').scrollLeft = side;
   if (typeof wasTop === 'number' && pageEl(p)) scrollBy({ top: pageEl(p).getBoundingClientRect().top - wasTop, behavior: 'instant' });
 }
 const pageEl = p => document.querySelector(`.mzpage[data-p="${p}"]`);
@@ -161,14 +161,28 @@ const pageEl = p => document.querySelector(`.mzpage[data-p="${p}"]`);
 function fit(){
   for (const pg of document.querySelectorAll('.mzpage')) fitPage(pg);
 }
+/* Zoom enlarges the whole page, like a magnifier: the same 16 lines with the same words. First it uses the
+   empty space beside the page, and only when the screen is full does the page move sideways. */
+const ZOOM = [1, 1.25, 1.5, 1.75, 2];
+const pageWidth = () => $('#mz').clientWidth, screenWidth = () => document.documentElement.clientWidth;
+const topZoom = () => pageWidth() < 600 ? 2 : Math.max(1, Math.min(2, (screenWidth() - 24) / pageWidth())); // a computer never cuts the lines
 function fitPage(pg){
-  const box = pg.querySelector('.mzin'); if (pg.classList.contains('tar')) { box.style.fontSize = 26 * (S.zoom > 1 ? 1.35 : 1) + 'px'; return; } box.style.width = 'auto'; box.style.fontSize = '20px'; box.classList.add('measure');
+  const z = Math.min(S.zoom, topZoom()), all = $('#mzPages'), wide = z > 1;
+  all.classList.toggle('wide', wide); all.style.width = wide ? screenWidth() + 'px' : ''; all.style.marginLeft = wide ? (pageWidth() - screenWidth()) / 2 + 'px' : '';
+  pg.style.width = wide ? pageWidth() * z + 'px' : ''; pg.style.setProperty('--z', z);
+  const box = pg.querySelector('.mzin'); if (pg.classList.contains('tar')) { box.style.fontSize = 26 * z + 'px'; return; }
+  box.style.fontSize = '20px'; box.classList.add('measure');
   let w = 1; for (const l of box.querySelectorAll('.ql:not(.sn)')) w = Math.max(w, l.getBoundingClientRect().width);
   box.classList.remove('measure');
-  const room = pg.clientWidth - 16, size = Math.min(44, 20 * room / (w + 36) * .985) * S.zoom;
-  box.style.fontSize = size + 'px'; box.style.width = S.zoom > 1 ? room * S.zoom + 'px' : 'auto';
+  box.style.fontSize = Math.min(44 * z, 20 * (pg.clientWidth - 16) / (w + 36) * .985) + 'px';
 }
-addEventListener('resize', () => { if ($('#mzPages')) fit(); });
+function zoomTo(z){
+  const all = $('#mzPages'), pg = pageEl(S.page), r = pg.getBoundingClientRect(), y = r.top < 0 ? -r.top / r.height : 0; S.zoom = z; fit(); zoomButtons();
+  if (y) scrollBy({ top: pg.getBoundingClientRect().top + y * pg.offsetHeight, behavior: 'instant' }); // stay at the same line
+  all.scrollLeft = 0;
+}
+function zoomButtons(){ const b = main.querySelectorAll('[data-m="zoom"]'); if (b.length < 2) return; b[0].disabled = S.zoom <= 1; b[1].disabled = S.zoom >= topZoom() - .01; }
+addEventListener('resize', () => { if ($('#mzPages')) { fit(); zoomButtons(); } });
 
 const keep = () => { if (!store.set(dKey(S.sid), S.rec)) toast('This phone is out of storage. Press Finish soon so marks are not lost.'); };
 const heard = p => { if (S.rec) { S.rec.from = Math.min(S.rec.from, p); S.rec.to = Math.max(S.rec.to, p); keep(); } };
@@ -218,7 +232,7 @@ for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { touc
 const awake = async () => { try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may dim */ } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S?.auto) awake(); });
 function startAuto(){
-  const me = S; me.auto = { on: true, lv: store.get('zia-pace') ?? 5 }; me.zoom = 1; awake();
+  const me = S; me.auto = { on: true, lv: store.get('zia-pace') ?? 5 }; awake();
   let last = 0, part = 0, busy = false;
   const stop = msg => { if (S === me) stopAuto(); if (msg) toast(msg); };
   const tick = t => {
@@ -317,7 +331,7 @@ main.addEventListener('click', async e => {
     else { const o = weak(S.sid)[k]; if (o) toast(`${KIND[o.kind]}, marked ${o.n} time${o.n > 1 ? 's' : ''}. ${o.left} clean recitation${o.left > 1 ? 's' : ''} to clear.${o.note ? ' Note: ' + o.note : ''}`); } return; }
   const b = e.target.closest('[data-m]'); if (!b) return; const a = b.dataset.m;
   if (a === 'next') go(S.page + 1); if (a === 'prev') go(S.page - 1);
-  if (a === 'zoom') { S.zoom = S.zoom === 1 ? 1.5 : 1; draw(); }
+  if (a === 'zoom') { const now = Math.min(S.zoom, topZoom()); zoomTo(b.dataset.z > 0 ? Math.min(topZoom(), ZOOM.find(z => z > now + .01) || 2) : ZOOM.findLast(z => z < now - .01) || 1); }
   if (a === 'goto') gotoDialog(); if (a === 'find') findDialog();
   if (a === 'tar') { S.tar = !S.tar; store.set('zia-tar', S.tar || null); draw().catch(e => { S.tar = false; toast(e.message); }); }
   if (a === 'auto') { S.auto ? stopAuto() : startAuto(); }
@@ -340,5 +354,11 @@ function card(sid){
 }
 main.addEventListener('click', e => { const b = e.target.closest('[data-mpage]'); if (!b) return; const sid = b.dataset.sid; if (!S || S.sid !== sid) view(sid); if (!S.rec) S.page = +b.dataset.mpage; location.hash = 'q-' + sid; });
 
-return { view, mount, card, flush, reset: () => { S = null; hist = {}; } };
+const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+const credits = () => `<div class="bar"><h2 class="grow">Credits</h2></div><div class="card"><h3>16-line Quran</h3>
+  <p>Text and font: ${link('https://qul.tarteel.ai/resources/quran-script/indopak-nastaleeq-script-word-by-word', 'Indopak Nastaleeq')} by Ayman Siddiqui and R. Siddiqua.</p>
+  <p>16-line page layout: ${link('https://qul.tarteel.ai/resources/mushaf-layout/indopak-16-lines-layout-taj-company', 'Quranic Universal Library (Tarteel)')}, ${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}, converted to this app's file format.</p>
+  ${meta?.tarjama ? `<p>Word-by-word tarjama: ${meta.tarjama.link ? link(esc(meta.tarjama.link), esc(meta.tarjama.name)) : esc(meta.tarjama.name)}.</p>` : ''}</div>`;
+
+return { view, mount, card, credits, flush, reset: () => { S = null; hist = {}; } };
 };
