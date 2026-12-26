@@ -313,8 +313,6 @@ function vKids(){
   ${kids.length ? `<div class="grid">${kids.map(s => `<div class="card click" data-go="s-${esc(s.id)}" style="cursor:pointer"><h3>${esc(s.name)}</h3><div class="muted">${esc(cls(s.class_id)?.name || '')}</div><p class="big"><b>${esc(s.paras_done||0)}</b> of 30 paras</p>${journey(+s.paras_done||0, 0)}${D.latestNote[s.id] ? `<div class="note1 ${D.latestNote[s.id].note_date === today() ? 'today' : ''}" style="margin-top:12px"><span class="nd">Teacher's note · ${D.latestNote[s.id].note_date === today() ? 'Today' : esc(D.latestNote[s.id].note_date)}</span><p>${esc(D.latestNote[s.id].note)}</p></div>` : ''}<p style="margin:10px 0 0"><span class="btn" style="display:inline-flex;align-items:center">Open progress →</span></p></div>`).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
   ${D.feedback.length ? `<h3 style="margin-top:22px">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
 }
-const RANGES = [['all','All time'],['90','Last 3 months'],['30','Last month']];
-function cutDate(){ if (!ui.range || ui.range === 'all') return ''; const d = new Date(); d.setDate(d.getDate() - +ui.range); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function vStudent(id){
   const s = stu(id);
   if (!s) return `<div class="empty">Profile not found.</div>`;
@@ -350,10 +348,7 @@ function vStudent(id){
    <div class="card"><h3>How each lesson is going</h3><p class="muted" style="margin-top:-6px">Average of the last ${r10.length || 10} lessons</p>
     ${SESS.map(([k, name, help]) => { const g = avg(r10.map(x => num(x[k]))); return `<div class="meter"><div><b>${name}</b> <span class="muted">${help}</span></div><div class="track"><i style="width:${g ? g/4*100 : 0}%;background:${gcol(g)}"></i></div><span class="mw" style="color:${g?gcol(g):'inherit'}">${gword(g)}</span></div>`; }).join('')}
     <div class="minis"><div><b>${lines}</b><span>new lines in all</span></div><div><b>${f1(avg(r10.map(x => num(x.mistakes))))}</b><span>mistakes a lesson</span></div><div><b>${r10.filter(x=>x.writingDone).length}/${r10.length}</b><span>sabaq written</span></div></div></div>
-   <div class="card"><h3>Learning curve</h3>
-    <div class="seg">${RANGES.map(([v,t]) => `<button class="sm ${(ui.range||'all')===v?'on':''}" data-range="${v}">${t}</button>`).join('')}</div>
-    <div class="key"><span><i style="background:var(--green)"></i>Total lines memorised</span><span><i style="background:var(--red)"></i>Mistakes each day</span><span><i style="background:var(--gold)"></i>Revision quality</span></div>
-    <svg id="chart" height="240" role="img" aria-label="Learning curve chart" data-sid="${esc(id)}"></svg></div>
+   ${progressCard(s, r)}
   </div>
   <div class="card" style="margin-top:16px"><h3>Attendance, last 30 days</h3>
    <div class="strip">${days.map(([ds,k]) => `<i class="k-${k}" title="${esc(ds)}: ${k==='none'?'nothing recorded':k==='off'?'no class':k}"></i>`).join('')}</div>
@@ -376,6 +371,51 @@ function vStudent(id){
   ${r.length > 20 && !SHOWALL.has(id) ? `<p><button data-a="showAll" data-id="${esc(id)}">Show all ${r.length} days</button></p>` : ''}`;
 }
 const SHOWALL = new Set();
+
+/* ---------- progress over time, in plain words ----------
+   8 weekly bars of new lines (labelled, one colour), a row of mistakes per
+   lesson under each bar, and one sentence: improving, steady or needs help. */
+function weekly(r){
+  const t = parseD(today()), weeks = [];
+  for (let w = 7; w >= 0; w--) {
+    const end = new Date(t); end.setDate(t.getDate() - w*7); const start = new Date(end); start.setDate(end.getDate() - 6);
+    const a = ymd(start), b = ymd(end), rows = r.filter(x => x.date >= a && x.date <= b), pres = rows.filter(x => x.status === 'present');
+    const mis = avg(pres.map(x => num(x.mistakes)));
+    weeks.push({ w, label: w === 0 ? 'This week' : w === 1 ? 'Last week' : start.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
+      lines: pres.reduce((q,x) => q + (num(x.lines)||0), 0), days: pres.length, mis, rev: avg(pres.flatMap(x => [num(x.sabqiGrade), num(x.manzilGrade)])) });
+  }
+  return weeks;
+}
+function trend(weeks){
+  const half = (arr, k) => { const v = arr.filter(x => x.days).map(x => x[k]).filter(x => x != null); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : null; };
+  const recent = weeks.slice(4), before = weeks.slice(0, 4);
+  if (recent.filter(x => x.days).length < 1 || before.filter(x => x.days).length < 1) return { kind: 'new' };
+  const l1 = half(before,'lines'), l2 = half(recent,'lines'), m1 = half(before,'mis'), m2 = half(recent,'mis'), v2 = half(recent,'rev');
+  const lUp = l1 ? (l2 - l1) / l1 : 0, mDown = m1 ? (m1 - m2) / m1 : 0;
+  const kind = (lUp <= -0.2 || mDown <= -0.25 || (v2 != null && v2 < 2)) ? 'help' : (lUp >= 0.1 || mDown >= 0.15) ? 'up' : 'steady';
+  return { kind, l1, l2, m1, m2, v2, lUp, mDown };
+}
+function progressCard(s, r){
+  const first = esc((s.name||'').split(' ')[0]), weeks = weekly(r), t = trend(weeks);
+  const maxL = Math.max(1, ...weeks.map(w => w.lines)), maxM = Math.max(1, ...weeks.map(w => w.mis || 0));
+  const R = x => Math.round(x), F = x => x == null ? '–' : (Math.round(x*10)/10).toString();
+  let head, why = [];
+  if (t.kind === 'new') { head = 'Getting started'; why.push(`We need a few more weeks of lessons to show how ${first} is doing over time.`); }
+  else {
+    head = t.kind === 'up' ? `${first} is improving` : t.kind === 'help' ? `${first} needs some extra help` : `${first} is doing steadily`;
+    why.push(`In the last 4 weeks ${first} memorised about <b>${R(t.l2)} new lines a week</b>, ${t.l1 ? (Math.abs(t.lUp) < 0.1 ? 'about the same as' : t.lUp > 0 ? 'more than' : 'less than') + ` the 4 weeks before (${R(t.l1)})` : 'a good start'}.`);
+    if (t.m2 != null) why.push(`Mistakes: about <b>${F(t.m2)} per lesson</b>${t.m1 != null ? `, ${Math.abs(t.mDown) < 0.15 ? 'about the same as' : t.mDown > 0 ? 'fewer than' : 'more than'} before (${F(t.m1)})` : ''}.`);
+    if (t.kind === 'help') why.push(t.v2 != null && t.v2 < 2 ? 'Revision (sabqi and manzil) has been weak, so practising revision at home will help most.' : 'Extra revision at home and coming every day will help.');
+  }
+  return `<div class="card prog"><h3>Progress over the last 8 weeks</h3>
+   <div class="verdict v-${t.kind}"><span class="vi" aria-hidden="true">${t.kind==='up'?'▲':t.kind==='help'?'!':t.kind==='steady'?'●':'…'}</span><div><b>${head}</b><p>${why.join(' ')}</p></div></div>
+   <p class="ptitle">New lines memorised each week <span class="muted">(taller is better)</span></p>
+   <div class="wbars">${weeks.map(w => `<div class="wb ${w.w===0?'now':''}"><span class="wv">${w.days ? w.lines : ''}</span><i style="height:${w.days ? Math.max(4, w.lines/maxL*100) : 0}%"></i></div>`).join('')}</div>
+   <div class="wlabels">${weeks.map(w => `<span>${esc(w.label)}</span>`).join('')}</div>
+   <p class="ptitle">Mistakes per lesson <span class="muted">(fewer is better)</span></p>
+   <div class="wmis">${weeks.map(w => `<span class="wm" style="--m:${w.mis == null ? 0 : w.mis/maxM}">${w.mis == null ? '–' : F(w.mis)}</span>`).join('')}</div>
+   <p class="note">Weeks with no class show no bar.</p></div>`;
+}
 
 /* ---------- daily notes for parents ---------- */
 function notesCard(id){
@@ -576,30 +616,6 @@ function shareDialog({ title, sub, name, date, kind, link }){
   dlg.showModal();
 }
 
-/* ---------- chart ---------- */
-function drawChart(){
-  const svg = $('#chart'); if (!svg) return;
-  const all = (D.lessons[svg.dataset.sid] || []).filter(x => x.status === 'present'), cut = cutDate(), r = cut ? all.filter(x => x.date >= cut) : all;
-  let base = 0; for (const x of all) { if (r.length && x.date >= r[0].date) break; base += num(x.lines) || 0; }
-  const W = svg.clientWidth || 600, H = 260, L = 40, R = 40, T = 14, B = 30;
-  if (r.length < 2) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="currentColor" opacity=".5">Needs two or more lessons${cut?' in this period':''}</text>`; return; }
-  let cum = base; const pts = r.map(x => { cum += num(x.lines) || 0; return { d:x.date, c:cum, m:num(x.mistakes)||0, q:avg([num(x.sabqiGrade), num(x.manzilGrade)]) }; });
-  const n = pts.length, xs = i => L + (W-L-R) * (i/(n-1)), minC = base, maxC = Math.max(minC+1, cum), maxM = Math.max(5, ...pts.map(p => p.m));
-  const yc = v => T + (H-T-B) * (1 - (v-minC)/(maxC-minC)), ym = v => H-B - (H-T-B)*0.45*(v/maxM), yq = v => T + (H-T-B)*(1-(v-1)/3);
-  const bw = Math.max(2, Math.min(18, (W-L-R)/n*0.6)); let s = '';
-  for (let k = 0; k <= 4; k++) { const v = Math.round(minC + (maxC-minC)*k/4), y = yc(v); s += `<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="currentColor" opacity=".1"/><text x="${L-6}" y="${y+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${v}</text>`; }
-  for (const [v,t] of [[4,'Exc'],[1,'Weak']]) s += `<text x="${W-R+6}" y="${yq(v)+4}" font-size="11" fill="var(--gold)">${t}</text>`;
-  pts.forEach((p,i) => { if (p.m) s += `<rect x="${xs(i)-bw/2}" y="${ym(p.m)}" width="${bw}" height="${H-B-ym(p.m)}" fill="var(--red)" opacity=".55"><title>${esc(p.d)}: ${p.m} mistakes</title></rect>`; });
-  const line = pts.map((p,i) => `${xs(i)},${yc(p.c)}`).join(' ');
-  s += `<polygon points="${L},${H-B} ${line} ${xs(n-1)},${H-B}" fill="var(--green)" opacity=".12"/><polyline points="${line}" fill="none" stroke="var(--green)" stroke-width="3"/>`;
-  const qp = pts.map((p,i) => p.q == null ? null : `${xs(i)},${yq(p.q)}`).filter(Boolean);
-  if (qp.length > 1) s += `<polyline points="${qp.join(' ')}" fill="none" stroke="var(--gold)" stroke-width="2" stroke-dasharray="5 4"/>`;
-  pts.forEach((p,i) => s += `<circle cx="${xs(i)}" cy="${yc(p.c)}" r="3.5" fill="var(--green)"><title>${esc(p.d)}: ${p.c} lines total</title></circle>`);
-  const step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W-L-R)/80))));
-  pts.forEach((p,i) => { if (i % step === 0 || i === n-1) s += `<text x="${xs(i)}" y="${H-10}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${esc(p.d.slice(5))}</text>`; });
-  svg.innerHTML = s;
-}
-const ro = new ResizeObserver(drawChart);
 
 /* ---------- forms ---------- */
 const dlg = $('#dlg');
@@ -748,7 +764,7 @@ function render(){
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
   $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : vOverview();
   if (h.startsWith('q-')) mz.mount();
-  const c = $('#chart'); ro.disconnect(); if (c) { ro.observe(c); drawChart(); }
+
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
 }
 function confirmLeave(){ if (!regCount()) return true; const ok = window.confirm('You have register entries that are not saved. Leave without saving?'); if (ok) { REG.dirty = new Set(); REG.noteDirty = new Set(); REG.key = ''; } return ok; }
@@ -758,7 +774,6 @@ addEventListener('hashchange', () => {
   lastHash = location.hash; if (location.hash.startsWith('#award-')) { showShared(location.hash.slice(7)); return; } render(); scrollTo(0,0); });
 $('#main').addEventListener('click', async e => {
   const go = e.target.closest('[data-go]'); if (go) { location.hash = go.dataset.go; return; }
-  const rg = e.target.closest('[data-range]'); if (rg) { setUi('range', rg.dataset.range); render(); return; }
   const rc = e.target.closest('[data-reg]'); if (rc) { const sid = rc.dataset.reg, k = rc.dataset.k; let v = rc.dataset.v;
     v = k === 'status' ? v : k === 'writingDone' ? v === 'true' : +v; const row = REG.rows[sid] = REG.rows[sid] || { status: 'present' };
     row[k] = row[k] === v && k !== 'status' ? null : v; REG.dirty.add(sid); render(); return; }

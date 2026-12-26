@@ -251,15 +251,16 @@ const peekText = () => !S.hide ? '' : S.peek.size ? `Looked at ${S.peek.size} wo
 /* ---------- listening and repeating ---------- */
 /* Recitation is streamed from alquran.cloud, which allows it for personal and educational use. Ayahs are numbered 1 to 6236. */
 const AYAHS = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
-const audioUrl = k => { const [s, a] = k.split(':').map(Number); return `https://cdn.islamic.network/quran/audio/128/ar.husary/${AYAHS.slice(0, s - 1).reduce((x, y) => x + y, 0) + a}.mp3`; };
+const QARI = { 'ar.husary': ['al-Husary', 128], 'ar.alafasy': ['Mishary', 128], 'ar.abdurrahmaansudais': ['as-Sudais', 64] }; // the quality each one has there
+const audioUrl = k => { const [s, a] = k.split(':').map(Number); const q = lisSet().qari; return `https://cdn.islamic.network/quran/audio/${QARI[q][1]}/${q}/${AYAHS.slice(0, s - 1).reduce((x, y) => x + y, 0) + a}.mp3`; };
 const ayahsOf = lines => [...new Set(lines.flatMap(l => l.w || []).map(w => w[0].split(':').slice(0, 2).join(':')))];
 const onPage = () => [...new Set([...pageEl(S.page).querySelectorAll('.qw')].map(x => x.dataset.w.split(':').slice(0, 2).join(':')))];
-const lisSet = () => ({ rep: 3, then: 'page', gap: false, ...store.get('zia-lis') });
+const lisSet = () => { const o = { qari: 'ar.husary', rep: 3, then: 'page', gap: false, ...store.get('zia-lis') }; if (!QARI[o.qari]) o.qari = 'ar.husary'; return o; };
 const au = new Audio(); let gap = null;
 const lisName = l => { const [s, a] = l.k.split(':').map(Number); return `${SURAH[s - 1]}, ${s > 1 ? 'ayah ' + a : a === 1 ? 'Bismillah' : 'ayah ' + (a - 1)}<small>${l.on ? `${l.n} of ${lisSet().rep}${gap ? ', your turn' : ''}` : 'Tap any ayah'}</small>`; };
 const pick = (k, v, list) => `<select data-l="${k}">${list.map(([x, t]) => `<option value="${x}" ${String(x) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
 function lisBar(l){ const o = lisSet(); return `<div class="mzdock lis"><div class="penrow"><button data-m="lnext" aria-label="Next ayah">←</button><button class="pri" data-m="lplay">${l.on ? 'Pause' : 'Play'}</button><button data-m="lprev" aria-label="Ayah before">→</button><span class="grow" id="lisN">${lisName(l)}</span><button data-m="listen" aria-label="Close listening">✕</button></div>
-  <div class="penrow"><label>Each ayah ${pick('rep', o.rep, [1, 3, 5, 10, 20].map(n => [n, n === 1 ? 'once' : n + ' times']))}</label><label>then ${pick('then', o.then, [['page', 'next ayah'], ['stop', 'stop'], ['loop', 'repeat page']])}</label><label class="ck"><input type="checkbox" data-l="gap" ${o.gap ? 'checked' : ''}>Pause for me to repeat</label></div></div>`; }
+  <div class="penrow"><label>Qari ${pick('qari', o.qari, Object.entries(QARI).map(([v, [t]]) => [v, t]))}</label><label>Each ayah ${pick('rep', o.rep, [1, 3, 5, 10, 20].map(n => [n, n === 1 ? 'once' : n + ' times']))}</label><label>then ${pick('then', o.then, [['page', 'next ayah'], ['stop', 'stop'], ['loop', 'repeat page']])}</label><label class="ck"><input type="checkbox" data-l="gap" ${o.gap ? 'checked' : ''}>Pause for me to repeat</label></div></div>`; }
 function lisShow(){ const l = S?.lis; if (!l || !$('#lisN')) return; $('#lisN').innerHTML = lisName(l); main.querySelector('[data-m="lplay"]').textContent = l.on ? 'Pause' : 'Play';
   main.querySelectorAll('.qw').forEach(x => x.classList.toggle('now', x.dataset.w.startsWith(l.k + ':'))); }
 function lisPause(){ clearTimeout(gap); gap = null; au.pause(); if (S?.lis) S.lis.on = false; }
@@ -438,7 +439,7 @@ main.addEventListener('click', async e => {
   if (a === 'cancel') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to throw away these marks'; return; } S.rec = null; store.set(dKey(S.sid), null); draw(); }
   if (a === 'del') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again'; return; } const sid = S.sid, { error } = await sb.rpc('delete_recitation', { rid: b.dataset.id }); if (error) { toast('Could not remove: ' + error.message); return; } delete hist[sid]; await afterSave([sid]); mount(); }
 });
-main.addEventListener('change', e => { const k = e.target.dataset.l; if (k) store.set('zia-lis', { ...lisSet(), [k]: k === 'gap' ? e.target.checked : k === 'rep' ? +e.target.value : e.target.value }); lisShow(); });
+main.addEventListener('change', e => { const k = e.target.dataset.l; if (k) store.set('zia-lis', { ...lisSet(), [k]: k === 'gap' ? e.target.checked : k === 'rep' ? +e.target.value : e.target.value }); if (k === 'qari' && S?.lis?.on) lisPlay(S.lis.k); else lisShow(); });
 
 /* ---------- today's revision: the latest sabaq, the pages with most weak words, and pages not heard for longest ---------- */
 function plan(sid){
@@ -469,7 +470,7 @@ const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 const credits = () => `<div class="bar"><h2 class="grow">Credits</h2></div><div class="card"><h3>16-line Quran</h3>
   <p>Text and font: ${link('https://qul.tarteel.ai/resources/quran-script/indopak-nastaleeq-script-word-by-word', 'Indopak Nastaleeq')} by Ayman Siddiqui and R. Siddiqua.</p>
   <p>16-line page layout: ${link('https://qul.tarteel.ai/resources/mushaf-layout/indopak-16-lines-layout-taj-company', 'Quranic Universal Library (Tarteel)')}, ${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}, converted to this app's file format.</p>
-  <p>Recitation: Sheikh Mahmoud Khalil al-Husary, streamed from ${link('https://alquran.cloud', 'alquran.cloud')} by Islamic Network.</p>
+  <p>Recitation: Sheikh Mahmoud Khalil al-Husary, Sheikh Mishary Rashid al-Afasy and Sheikh Abdur-Rahman as-Sudais, streamed from ${link('https://alquran.cloud', 'alquran.cloud')} by Islamic Network.</p>
   ${meta?.tarjama ? `<p>Word-by-word tarjama: ${meta.tarjama.link ? link(esc(meta.tarjama.link), esc(meta.tarjama.name)) : esc(meta.tarjama.name)}.</p>` : ''}</div>`;
 
 return { view, mount, card, credits, flush, reset: () => { lisClose(); S = null; hist = {}; } };
