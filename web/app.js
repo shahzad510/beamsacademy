@@ -21,6 +21,7 @@ const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: 
 
 /* ---------- state ---------- */
 let mz = null;             // the 16-line Quran (mushaf.js)
+let fees = null;           // fees (fees.js)
 let me = null;             // profile row of the signed-in person
 let ui = {};               // remembered choices
 let route = '';
@@ -58,6 +59,7 @@ async function loadAll(){
     D.profiles = await q(sb.from('profiles').select('*').order('created_at'), 'Loading accounts');
     D.links = await q(sb.from('parent_students').select('*'), 'Loading parents');
   }
+  await fees.load();
   if (!isS()) { const fb = await sb.from('feedback').select('*').order('created_at', { ascending:false }).limit(300); D.feedback = fb.error ? [] : fb.data; }
   if (isPa() && D.students.length) {
     const { data } = await sb.from('daily_notes').select('*').in('student_id', D.students.map(x => x.id)).order('note_date', { ascending:false }).limit(D.students.length * 3);
@@ -229,7 +231,7 @@ async function start(){
   } catch (e) { console.error(e); gate(`<div class="login"><h2>Could not load</h2><p>${esc(e.message||e)}</p><button class="pri" onclick="location.reload()">Try again</button></div>`); }
   finally { starting = false; }
 }
-async function signOut(){ saveUi(); mz.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
+async function signOut(){ saveUi(); mz.reset(); fees.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
 $('#signOut').onclick = signOut;
 sb.auth.onAuthStateChange((ev) => {
   if (ev === 'PASSWORD_RECOVERY') { showNewPassword(); return; }
@@ -248,7 +250,7 @@ function allowed(r){
   if (isS()) return r === 'me';
   if (r.startsWith('s-')) return !!stu(r.slice(2));
   if (isPa()) return r === 'kids';
-  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback'].includes(r));
+  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback','fees'].includes(r));
 }
 
 /* ---------- views ---------- */
@@ -306,7 +308,8 @@ function vPeople(){
 }
 function vKids(){
   const kids = D.students.sort(byName);
-  return `<div class="bar"><h2 class="grow">My children</h2><button data-a="feedback">Send feedback</button></div>
+  return `<div class="bar"><h2 class="grow">My children</h2>${fees.ready() && kids.length ? '<button class="pri" data-fee="send">Send fee</button>' : ''}<button data-a="feedback">Send feedback</button></div>
+  ${fees.reminder()}
   ${kids.length ? `<div class="grid">${kids.map(s => `<div class="card click" data-go="s-${esc(s.id)}" style="cursor:pointer"><h3>${esc(s.name)}</h3><div class="muted">${esc(cls(s.class_id)?.name || '')}</div><p class="big"><b>${esc(s.paras_done||0)}</b> of 30 paras</p>${journey(+s.paras_done||0, 0)}${D.latestNote[s.id] ? `<div class="note1 ${D.latestNote[s.id].note_date === today() ? 'today' : ''}" style="margin-top:12px"><span class="nd">Teacher's note · ${D.latestNote[s.id].note_date === today() ? 'Today' : esc(D.latestNote[s.id].note_date)}</span><p>${esc(D.latestNote[s.id].note)}</p></div>` : ''}<p style="margin:10px 0 0"><span class="btn" style="display:inline-flex;align-items:center">Open progress →</span></p></div>`).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
   ${D.feedback.length ? `<h3 style="margin-top:22px">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
 }
@@ -330,6 +333,7 @@ function vStudent(id){
   const maxL = Math.max(1, ...wall.map(w => +w.lines_30 || 0));
   return `${back}
   <div class="bar"><h2 class="grow">${isS() ? 'Assalamu alaikum, '+esc(first) : esc(s.name)}${demoTag(s)}</h2>${isP() ? `<button data-a="editStudent" data-id="${esc(id)}">Edit details</button>` : ''}${canLog ? `<button data-a="paras" data-id="${esc(id)}">Update paras</button><button class="pri" data-a="addRecord" data-id="${esc(id)}">Log today's lesson</button>` : ''}</div>
+  ${fees.reminder(id)}
   <div class="hero">
    <div class="card"><h3>Quran journey</h3><p class="big"><b>${done}</b> of 30 paras memorised <span class="muted">(${Math.round(done/30*100)}%)</span></p>
     ${journey(done, cur)}<div class="key" style="margin-top:8px"><span><i style="background:var(--green)"></i>Memorised</span><span><i style="background:var(--gold)"></i>Working on now</span></div></div>
@@ -340,6 +344,7 @@ function vStudent(id){
   </div>
   <div class="card" style="margin-top:16px"><h3>This week</h3><p class="summary">${weekSummary(s, r)}</p></div>
   ${isS() ? '' : notesCard(id)}
+  ${fees.card(id)}
   ${quranOn() ? mz.card(id) : ''}
   <div class="prof" style="margin-top:16px">
    <div class="card"><h3>How each lesson is going</h3><p class="muted" style="margin-top:-6px">Average of the last ${r10.length || 10} lessons</p>
@@ -604,10 +609,10 @@ const gradeOpts = [['','—'],[4,'Excellent'],[3,'Good'],[2,'Average'],[1,'Weak'
 function open(html, onSave, onDelete){
   dlg.innerHTML = `<form method="dialog" autocomplete="off">${html}<p class="err full" id="ferr"></p><div class="acts">${onDelete ? '<button type="button" class="dang" id="fdel" style="margin-right:auto">Delete</button>' : ''}<button type="button" id="fcan">Cancel</button><button class="pri" id="fsave">Save</button></div></form>`;
   const f = dlg.querySelector('form');
-  f.onsubmit = async e => { e.preventDefault(); const b = $('#fsave'); b.disabled = true; b.textContent = 'Saving…';
+  f.onsubmit = async e => { e.preventDefault(); const b = $('#fsave'), label = b.textContent; b.disabled = true; b.textContent = 'Saving…';
     try { const res = await onSave(Object.fromEntries(new FormData(f)), f); if (typeof res === 'string') $('#ferr').textContent = res; else { dlg.close(); await refresh(); } }
     catch (err) { $('#ferr').textContent = err.message || String(err); }
-    finally { b.disabled = false; b.textContent = 'Save'; } };
+    finally { b.disabled = false; b.textContent = label; } };
   $('#fcan').onclick = () => dlg.close();
   if (onDelete) $('#fdel').onclick = async () => { const b = $('#fdel'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to delete'; return; }
     try { await onDelete(); dlg.close(); await refresh(); } catch (err) { $('#ferr').textContent = err.message || String(err); } };
@@ -729,9 +734,9 @@ function awardForm(sid, aid){
 
 /* ---------- routing and render ---------- */
 function navHtml(){
-  const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['feedback','Feedback'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students'],['feedback','Messages']];
+  const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['fees','Fees'],['feedback','Feedback'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students'],['feedback','Messages']];
   const cur = route.startsWith('q-') && isS() ? 'me' : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route;
-  return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&D.profiles.some(p=>p.role==='pending')||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)?' •':''}</a>`).join('');
+  return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&D.profiles.some(p=>p.role==='pending')||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting()?' •':''}</a>`).join('');
 }
 function render(){
   if (!me) return;
@@ -741,7 +746,7 @@ function render(){
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
   $('#nav').innerHTML = navHtml();
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
-  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : vOverview();
+  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : vOverview();
   if (h.startsWith('q-')) mz.mount();
   const c = $('#chart'); ro.disconnect(); if (c) { ro.observe(c); drawChart(); }
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
@@ -759,6 +764,7 @@ $('#main').addEventListener('click', async e => {
     row[k] = row[k] === v && k !== 'status' ? null : v; REG.dirty.add(sid); render(); return; }
   const stp = e.target.closest('[data-step]'); if (stp) { const row = REG.rows[stp.dataset.step]; row.mistakes = Math.max(0, (+row.mistakes || 0) + +stp.dataset.d); REG.dirty.add(stp.dataset.step); render(); return; }
   if (e.target.closest('#regSave')) { saveRegister(); return; }
+  const fe = e.target.closest('[data-fee]'); if (fe) { fees.click(fe); return; }
   const b = e.target.closest('[data-a]'); if (!b) return; const id = b.dataset.id, P = isP(), T = P || isT();
   if (b.dataset.a === 'shareAward') { const a = (D.awards[id]||[]).find(x => x.id === b.dataset.aid), s = stu(id);
     shareDialog({ title: a.title, sub: a.para ? 'Para ' + a.para + ' memorised, alhamdulillah.' : 'Well done, keep it up!', name: (s.name||'').split(' ')[0], date: a.awarded_on, kind: a.kind, link: a.is_public ? shareUrl(a.share_code) : null }); return; }
@@ -778,6 +784,7 @@ $('#main').addEventListener('input', e => { if (e.target.id === 'q') { setUi('q'
   const rn = e.target.dataset.regnote; if (rn) { REG.notes[rn] = e.target.value; REG.noteDirty.add(rn); const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; return; }
   const ri = e.target.dataset.regin; if (ri) { REG.rows[ri][e.target.dataset.k] = num(e.target.value); const fresh = !REG.dirty.has(ri); REG.dirty.add(ri); if (fresh) { const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; } } });
 $('#main').addEventListener('change', async e => {
+  if (fees.change(e.target)) return;
   if (e.target.id === 'fc') { setUi('c', e.target.value); render(); return; }
   if (e.target.id === 'fs') { setUi('st', e.target.value); render(); return; }
   if (e.target.id === 'fbT') { setUi('fbT', e.target.value); render(); return; }
@@ -789,6 +796,7 @@ $('#main').addEventListener('change', async e => {
   const mv = e.target.dataset.move;
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
+fees = window.makeFees({ sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh });
 mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,
   afterSave: async sids => {

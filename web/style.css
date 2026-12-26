@@ -206,3 +206,12 @@ body:has(.mzdock) #toast{bottom:calc(150px + env(safe-area-inset-bottom))}body:h
 .note1 .nd{font-size:13px;font-weight:700;color:var(--muted)}.note1 p{margin:2px 0 0;white-space:pre-wrap}
 .regnote{display:grid;gap:4px;margin-top:10px}
 .fb.unread{border-color:var(--gold)}.stars{color:var(--gold);letter-spacing:2px}
+
+/* fees */
+.pill.fee-paid{background:light-dark(#dcf3e6,#174733)}.pill.fee-paidlate,.pill.fee-waiting,.pill.fee-waitinglate{background:light-dark(#fff1cc,#4a3a10)}.pill.fee-late{background:light-dark(#fde4da,#4a2214)}.pill.fee-unpaid,.pill.fee-none,.pill.fee-free{background:var(--line)}
+.feelate{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:16px;border-color:var(--gold);border-left:5px solid var(--gold)}.feelate .grow{flex:1 1 260px}.feelate p{margin:6px 0 0}
+.feerow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}.feerow .grow{flex:1 1 160px}
+.feefacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.feeimg{display:block;max-width:100%;max-height:42vh;margin:auto;border-radius:8px;border:1px solid var(--line)}
+.feebar select{flex:1 1 180px;width:auto}
+nav a{flex:none}.bar h2.grow{flex:1 0 auto;max-width:100%}
