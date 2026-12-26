@@ -20,6 +20,7 @@ if (!C.SUPABASE_URL || !C.SUPABASE_KEY || !window.supabase) {
 const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 
 /* ---------- state ---------- */
+let mz = null;             // the 16-line Quran (mushaf.js)
 let me = null;             // profile row of the signed-in person
 let ui = {};               // remembered choices
 let route = '';
@@ -218,10 +219,11 @@ async function start(){
     $('#splash').hidden = true; $('#app').hidden = false;
     const want = ui.route && allowed(ui.route) ? ui.route : home();
     if (location.hash.slice(1) !== want) location.hash = want; else render();
+    mz.flush();
   } catch (e) { console.error(e); gate(`<div class="login"><h2>Could not load</h2><p>${esc(e.message||e)}</p><button class="pri" onclick="location.reload()">Try again</button></div>`); }
   finally { starting = false; }
 }
-async function signOut(){ saveUi(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
+async function signOut(){ saveUi(); mz.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
 $('#signOut').onclick = signOut;
 sb.auth.onAuthStateChange((ev) => {
   if (ev === 'PASSWORD_RECOVERY') { showNewPassword(); return; }
@@ -231,8 +233,11 @@ sb.auth.onAuthStateChange((ev) => {
 
 /* ---------- roles ---------- */
 const home = () => isS() ? 'me' : isPa() ? 'kids' : 'overview';
+/* config QURAN: 'off', 'staff' (principal and teachers, for checking) or 'all' */
+const quranOn = () => C.QURAN === 'all' || (C.QURAN === 'staff' && (isP() || isT()));
 function visibleStudents(){ return D.students.filter(s => s.status !== 'left' || isP()); }
 function allowed(r){
+  if (r.startsWith('q-')) return quranOn() && !!stu(r.slice(2));
   if (isS()) return r === 'me';
   if (r.startsWith('s-')) return !!stu(r.slice(2));
   if (isPa()) return r === 'kids';
@@ -326,6 +331,7 @@ function vStudent(id){
     ${st.cur >= 3 ? `<button class="sm" data-a="shareStreak" data-id="${esc(id)}">Share this streak</button>` : ''}</div>
   </div>
   <div class="card" style="margin-top:16px"><h3>This week</h3><p class="summary">${weekSummary(s, r)}</p></div>
+  ${quranOn() ? mz.card(id) : ''}
   <div class="prof" style="margin-top:16px">
    <div class="card"><h3>How each lesson is going</h3><p class="muted" style="margin-top:-6px">Average of the last ${r10.length || 10} lessons</p>
     ${SESS.map(([k, name, help]) => { const g = avg(r10.map(x => num(x[k]))); return `<div class="meter"><div><b>${name}</b> <span class="muted">${help}</span></div><div class="track"><i style="width:${g ? g/4*100 : 0}%;background:${gcol(g)}"></i></div><span class="mw" style="color:${g?gcol(g):'inherit'}">${gword(g)}</span></div>`; }).join('')}
@@ -632,7 +638,7 @@ function awardForm(sid, aid){
 /* ---------- routing and render ---------- */
 function navHtml(){
   const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students']];
-  const cur = route.startsWith('s-') ? (isPa() ? 'kids' : 'students') : route;
+  const cur = route.startsWith('q-') && isS() ? 'me' : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route;
   return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&D.profiles.some(p=>p.role==='pending')?' •':''}</a>`).join('');
 }
 function render(){
@@ -642,7 +648,8 @@ function render(){
   route = h; setUi('route', h);
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
   $('#nav').innerHTML = navHtml();
-  $('#main').innerHTML = h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : vOverview();
+  $('#main').innerHTML = h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : vOverview();
+  if (h.startsWith('q-')) mz.mount();
   const c = $('#chart'); ro.disconnect(); if (c) { ro.observe(c); drawChart(); }
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
 }
@@ -683,5 +690,15 @@ $('#main').addEventListener('change', async e => {
   const mv = e.target.dataset.move;
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
+mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
+  backTo: sid => isS() ? 'me' : 's-' + sid,
+  afterSave: async sids => {
+    for (const sid of sids) delete D.lessons[sid];
+    if (!REG.dirty.size) REG.key = '';
+    else { // keep unsaved register taps, but take the new mistake counts so saving can't undo them
+      const { data } = await sb.from('lessons').select('student_id,mistakes,atkan').in('student_id', sids).eq('lesson_date', REG.date || today());
+      for (const x of data || []) if (REG.rows[x.student_id]) Object.assign(REG.rows[x.student_id], { mistakes: x.mistakes, atkan: x.atkan });
+    }
+    await loadAll(); } });
 start();
 }
