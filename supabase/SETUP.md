@@ -8,10 +8,11 @@
 ## 2. Make the database
 1. In the left menu open **SQL Editor** and press **New query**.
 2. Paste all of `migrations/0001_init.sql` and press **Run**. It should say "Success. No rows returned".
-3. Press **New query** again, paste all of `migrations/0002_grants.sql` and press **Run**.
+3. Press **New query** again, paste all of `migrations/0002_grants.sql` and press **Run**. This lets the app read and write the tables (new Supabase projects keep tables closed until you allow them).
 4. Same again with `migrations/0003_sessions_streaks.sql` (tarjama, writing, attendance, holidays, streaks, star wall).
 5. Same again with `migrations/0004_quran_marks.sql` (mistakes marked on the 16-line Quran).
-6. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched. This lets the app read and write the tables (new Supabase projects keep tables closed until you allow them).
+6. Same again with `migrations/0005_notes_feedback.sql` (teachers' daily notes for parents; feedback to teachers and private messages to the principal).
+7. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
 
 ## 3. Add the kids' login function
 1. Left menu: **Edge Functions**, then **Deploy a new function**, then **Via editor**.
@@ -40,3 +41,4 @@ Find both with the **Connect** button at the top of the project, or in **Project
 Older copies of `manage-login` could leave a new student login pending. With the current
 `manage-login` deployed, open that student's **Edit** form, type the same username and a PIN,
 and press **Save**: the login gets linked. Or run `repair/link_student_login.sql`.
+
