@@ -239,6 +239,7 @@ function stopAuto(){ S.auto = null; lock?.release().catch(() => {}); lock = null
 /* ---------- go to a para, surah, ayah or page ---------- */
 const plain = t => t.toLowerCase().replace(/[^a-z0-9]/g, '');
 async function ayahPage(s, a){ // where an ayah starts, and its words
+  if (s === 1) a = Math.min(7, a + 1) * (a <= 7); // the print does not number Bismillah in Al-Fatihah, the library calls it 1
   for (let p = meta.surah[s - 1]; p <= meta.pages; p++) { const ws = (await getPage(p)).flatMap(l => l.w || []).filter(w => w[0].startsWith(`${s}:${a}:`)); if (ws.length) return [p, new Set(ws.map(w => w[0]))]; if (s < 114 && p > meta.surah[s]) break; }
   return null;
 }
@@ -295,7 +296,7 @@ function findDialog(){
     for (const y of all) { const ar = hits(y, re, 'ar'), set = ar.size ? ar : meta.tarjama ? hits(y, re, 'ur') : ar; if (set.size) found.push({ y, set }); }
     say.textContent = found.length ? `Found in ${found.length} ayah${found.length > 1 ? 's' : ''}.${found.length > 100 ? ' The first 100 are shown. Add a word to narrow it.' : ''}` : 'Nothing found. Check the spelling, or try fewer words.';
     box.innerHTML = found.slice(0, 100).map(({ y, set }, i) => { const [s, a] = y.id.split(':'), first = Math.min(...set), lo = Math.max(0, first - 4), hi = Math.min(y.ws.length, lo + 14);
-      return `<button type="button" class="res" data-i="${i}"><small>${s}. ${SURAH[s - 1]}, ayah ${a} · page ${pn(y.ws[first].p)}</small><span class="rt" lang="ar" dir="rtl">${lo ? '… ' : ''}${y.ws.slice(lo, hi).map((w, j) => set.has(lo + j) ? `<mark>${esc(w.t)}</mark>` : esc(w.t)).join(' ')}${hi < y.ws.length ? ' …' : ''}</span></button>`; }).join(''); };
+      return `<button type="button" class="res" data-i="${i}"><small>${s}. ${SURAH[s - 1]}${s === '1' ? '' : ', ayah ' + a} · page ${pn(y.ws[first].p)}</small><span class="rt" lang="ar" dir="rtl">${lo ? '… ' : ''}${y.ws.slice(lo, hi).map((w, j) => set.has(lo + j) ? `<mark>${esc(w.t)}</mark>` : esc(w.t)).join(' ')}${hi < y.ws.length ? ' …' : ''}</span></button>`; }).join(''); };
   $('#gX').onclick = () => dlg.close(); f.onsubmit = e => { e.preventDefault(); search(); };
   f.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const { y, set } = found[b.dataset.i]; dlg.close(); jump(y.ws[Math.min(...set)].p, new Set([...set].map(i => y.ws[i].k))); };
   dlg.showModal();

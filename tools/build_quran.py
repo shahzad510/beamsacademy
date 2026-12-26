@@ -4,7 +4,7 @@
   python3 tools/build_quran.py LAYOUT.db WORDS.db FONT.woff2 [--compare OTHER.json]
 
 LAYOUT.db  Indopak 16 lines layout (Taj company), sqlite, CC BY 4.0
-WORDS.db   Indopak Nastaleeq script, word by word, sqlite
+WORDS.db   Indopak Nastaleeq script, word by word, sqlite or json
 FONT       Indopak Nastaleeq font
 OTHER      a second copy of the text, {"1:1": "..."}; every ayah that differs is listed
 
@@ -23,12 +23,15 @@ SHORT = {1: 7, 2: 7, 529: 15, 530: 15, 548: 10}   # library pages with fewer lin
 PRINT_OFFSET = 1   # the academy's print numbers Al-Fatihah as page 2
 
 def rows(db, table):
+    if db.endswith(".json"): return sorted(json.loads(pathlib.Path(db).read_text(encoding="utf8")).values(), key=lambda r: r["id"])
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True); c.row_factory = sqlite3.Row
     return [dict(r) for r in c.execute(f"select * from {table}")]
 
 # Codes in the library's text that stand for whole letters, for search. Every other private code is a sign or an ayah number.
 LETTERS = {"\uf61f": "\u0627", "\uf658": "\u0648\u0644\u06cc\u062a\u0644\u0637\u0641", "\uf664": "\u0646\u062b\u06cc", "\uf665": "\u0646\u062b\u06cc",
            "\uf666": "\u062b\u0644\u062b\u06cc", "\uf667": "\u0644\u06cc", "\uf668": "\u0641\u06cc", "\uf669": "\u0643\u06cc"}
+
+def has_letters(t): return any(unicodedata.category(c) == "Lo" or c in LETTERS for c in t)
 
 def unzipped(path, tmp):
     """The library's downloads are zips with one file inside. Take either the zip or the file."""
@@ -62,6 +65,10 @@ def main():
             seen.append((s, y)); last = (s, y); exp = 1
         if n != exp: bad.append(f"{s}:{y} word number {n}, expected {exp}")
         exp = n + 1
+    lasts = {(s, y): n for s, y, n, t in words.values() if not has_letters(t)}
+    size = {}
+    for s, y, n, t in words.values(): size[(s, y)] = max(n, size.get((s, y), 0))
+    if lasts != size or sum(not has_letters(w[3]) for w in words.values()) != len(size): bad.append("an ayah does not end with exactly one ayah-end sign")
     if seen != want: bad.append(f"ayahs are not the full 1:1 to 114:6 in order (got {len(seen)}, need {len(want)})")
 
     # 2. every page has its lines, and every word is on exactly one line, in order
@@ -83,7 +90,7 @@ def main():
                 for i in ids:
                     if i not in words: bad.append(f"page {p}: word {i} is missing from the words file"); continue
                     s, y, n, t = words[i]
-                    letters = any(unicodedata.category(c) == "Lo" or c in LETTERS for c in t)   # ayah-end signs have none
+                    letters = has_letters(t)   # ayah-end signs have none
                     ws.append([f"{s}:{y}:{n}", t] + ([] if letters else [1]))
                 page.append({"t": "a", "c": int(bool(int(r["is_centered"] or 0))), "w": ws})
             else: bad.append(f"page {p}: unknown line type {k}")
