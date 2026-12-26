@@ -25,9 +25,13 @@ def rows(db, table):
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True); c.row_factory = sqlite3.Row
     return [dict(r) for r in c.execute(f"select * from {table}")]
 
+# Codes in the library's text that stand for whole letters, for search. Every other private code is a sign or an ayah number.
+LETTERS = {"\uf61f": "\u0627", "\uf658": "\u0648\u0644\u06cc\u062a\u0644\u0637\u0641", "\uf664": "\u0646\u062b\u06cc", "\uf665": "\u0646\u062b\u06cc",
+           "\uf666": "\u062b\u0644\u062b\u06cc", "\uf667": "\u0644\u06cc", "\uf668": "\u0641\u06cc", "\uf669": "\u0643\u06cc"}
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("layout"); ap.add_argument("words"); ap.add_argument("font")
-    ap.add_argument("--compare"); ap.add_argument("--fixes", default=str(pathlib.Path(__file__).parent / "print_fixes.json")); ap.add_argument("--out", default=str(pathlib.Path(__file__).parent.parent / "web" / "quran"))
+    ap.add_argument("--compare"); ap.add_argument("--tarjama"); ap.add_argument("--tarjama-name"); ap.add_argument("--tarjama-link", default=""); ap.add_argument("--fixes", default=str(pathlib.Path(__file__).parent / "print_fixes.json")); ap.add_argument("--out", default=str(pathlib.Path(__file__).parent.parent / "web" / "quran"))
     a = ap.parse_args(); bad = []
 
     words = {}
@@ -67,7 +71,7 @@ def main():
                 for i in ids:
                     if i not in words: bad.append(f"page {p}: word {i} is missing from the words file"); continue
                     s, y, n, t = words[i]
-                    letters = any(unicodedata.category(c) == "Lo" for c in t)   # ayah-end signs have none
+                    letters = any(unicodedata.category(c) == "Lo" or c in LETTERS for c in t)   # ayah-end signs have none
                     ws.append([f"{s}:{y}:{n}", t] + ([] if letters else [1]))
                 page.append({"t": "a", "c": int(bool(int(r["is_centered"] or 0))), "w": ws})
             else: bad.append(f"page {p}: unknown line type {k}")
@@ -113,6 +117,18 @@ def main():
     gone = sorted({hex(ord(c)) for w in words.values() for c in w[3] if not c.isspace() and ord(c) not in have})
     if gone: bad.append(f"the font has no shape for {gone}")
 
+    # word-by-word tarjama: every meaning must belong to a real word, and nearly every word needs one
+    tar = None
+    if a.tarjama:
+        if not a.tarjama_name: sys.exit("Please give --tarjama-name, whose tarjama this is. It is shown in the app.")
+        tar = {k: (v if isinstance(v, str) else v["text"]).strip() for k, v in json.loads(pathlib.Path(a.tarjama).read_text(encoding="utf8")).items()}
+        real = {w[0]: len(w) > 2 for pg in out.values() for l in pg for w in l.get("w", [])}
+        extra = [k for k in tar if k not in real]; tar = {k: v for k, v in tar.items() if v and not real.get(k)}
+        none = [k for k, end in real.items() if not end and k not in tar]
+        if extra: bad.append(f"tarjama: {len(extra)} meanings belong to no word, so the word numbers do not match: {extra[:8]}")
+        if len(none) > 800: bad.append(f"tarjama: {len(none)} words have no meaning")
+        print(f"tarjama: {len(tar)} meanings, {len(none)} words without one", none[:20])
+
     # 3. against a second copy
     if a.compare:
         other = json.loads(pathlib.Path(a.compare).read_text(encoding="utf8")); mine = {}
@@ -138,8 +154,16 @@ def main():
         hi = PAGES if i == 29 else para[i + 1] - (1 if page_first(out, para[i + 1]) == PARA_STARTS[i + 1] else 0)
         body = json.dumps({"from": lo, "pages": [out[p] for p in range(lo, hi + 1)]}, ensure_ascii=False, separators=(",", ":")).encode()
         (dst / f"para-{i+1:02}.json").write_bytes(body); sha.append({"from": lo, "to": hi, "sha": hashlib.sha256(body).hexdigest()})
+    extra_meta = {}
+    if tar:
+        tsha = []
+        for i, f in enumerate(sha):
+            keys = {w[0] for p in range(f["from"], f["to"] + 1) for l in out[p] for w in l.get("w", [])}
+            body = json.dumps({k: tar[k] for k in sorted(keys & tar.keys())}, ensure_ascii=False, separators=(",", ":")).encode()
+            (dst / f"tarjama-{i+1:02}.json").write_bytes(body); tsha.append(hashlib.sha256(body).hexdigest())
+        extra_meta["tarjama"] = {"name": a.tarjama_name, "link": a.tarjama_link, "files": tsha}
     shutil.copy(a.font, dst / "indopak.woff2")
-    (dst / "meta.json").write_text(json.dumps({"pages": PAGES, "offset": PRINT_OFFSET, "rukus": per_surah, "para": para, "surah": surah, "files": sha}, separators=(",", ":")))
+    (dst / "meta.json").write_text(json.dumps({"pages": PAGES, "offset": PRINT_OFFSET, "rukus": per_surah, "letters": LETTERS, "para": para, "surah": surah, "files": sha, **extra_meta}, separators=(",", ":")))
     print(f"OK: 114 surahs, {len(seen)} ayahs, {len(words)} words, {PAGES} pages written to {dst}")
 
 def page_first(out, p):

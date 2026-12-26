@@ -34,20 +34,21 @@ async function getMeta(){
 }
 const fileOf = p => meta.files.findIndex(f => p >= f.from && p <= f.to);
 async function sha(buf){ return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''); }
-async function getFile(i){
-  if (files[i]) return files[i];
-  const url = `quran/para-${String(i + 1).padStart(2, '0')}.json?v=${meta.files[i].sha.slice(0, 12)}`;
+async function getFile(i, kind = 'para', want = meta.files[i].sha){
+  const url = `quran/${kind}-${String(i + 1).padStart(2, '0')}.json?v=${want.slice(0, 12)}`;
+  if (files[url]) return files[url];
   const box = window.caches ? await caches.open('zia-quran').catch(() => null) : null;
   let res = box && await box.match(url), kept = !!res;
   for (;;) {
     if (!res) { res = await fetch(url).catch(() => null); if (!res || !res.ok) throw new Error('This para could not be loaded. Check your internet.'); }
     const buf = await res.clone().arrayBuffer();
-    if (await sha(buf) === meta.files[i].sha) { if (box && !kept) box.put(url, res).catch(() => {}); return files[i] = JSON.parse(new TextDecoder().decode(buf)); }
+    if (await sha(buf) === want) { if (box && !kept) box.put(url, res).catch(() => {}); return files[url] = JSON.parse(new TextDecoder().decode(buf)); }
     if (!kept) throw new Error('This para did not download correctly, so it is not shown. Please try again.');
     await box.delete(url); res = null; kept = false;
   }
 }
 async function getPage(p){ const i = fileOf(p), f = await getFile(i); return f.pages[p - f.from]; }
+async function getTar(p){ const i = fileOf(p); return getFile(i, 'tarjama', meta.tarjama.files[i]); } // {"2:255:1": "meaning"}
 
 /* ---------- history and weak words ---------- */
 async function loadHist(sid, force){
@@ -92,7 +93,7 @@ addEventListener('online', flush);
 /* ---------- screens ---------- */
 function view(sid){
   const s = stu(sid); if (!s) return '<div class="empty">Student not found.</div>';
-  if (!S || S.sid !== sid) { S = { sid, page: 0, zoom: 1, hide: false, shown: new Set(), rec: canMark() ? store.get(dKey(sid)) : null }; if (S.rec) S.page = S.rec.to; }
+  if (!S || S.sid !== sid) { S = { sid, page: 0, zoom: 1, hide: false, shown: new Set(), hit: new Set(), auto: null, tar: !!store.get('zia-tar'), rec: canMark() ? store.get(dKey(sid)) : null }; if (S.rec) S.page = S.rec.to; }
   return `<div class="mz" id="mz"><p class="muted" id="mzMsg">Opening the Quran…</p></div>`;
 }
 async function mount(){
@@ -113,63 +114,78 @@ const paraOf = p => { let n = 1; meta.para.forEach((x, i) => { if (p >= x) n = i
 const surahOf = p => { let n = 1; meta.surah.forEach((x, i) => { if (x <= p) n = i + 1; }); return n; };
 
 async function draw(){
-  const me = S, p = me.page, lines = await getPage(p); if (S !== me || me.page !== p || !$('#mz')) return;
+  const me = S, p = me.page, tarOn = !!(me.tar && meta.tarjama), many = me.auto ? [p, p + 1, p + 2].filter(x => x <= meta.pages) : [p];
+  const loaded = await Promise.all(many.map(async x => [x, await getPage(x), tarOn ? await getTar(x) : null]));
+  if (S !== me || me.page !== p || !$('#mz')) return;
+  const wasTop = me.auto && pageEl(p)?.getBoundingClientRect().top; // auto scroll: keep the text where it is on the screen
   const wk = weak(me.sid), rec = me.rec, teach = canMark(), first = esc((stu(me.sid).name || '').split(' ')[0]);
   const word = w => {
     const [k, t, end] = w; if (end) return `<span class="qe">${esc(t)}</span>`;
     const cur = rec && rec.marks[k], old = wk[k];
-    const c = cur ? 'm-' + cur.kind : old ? `old o${old.left}` : '';
+    const c = cur ? 'm-' + cur.kind : old ? `old o${old.left}` : '', hit = me.hit.has(k) ? ' hit' : '';
     const hid = me.hide && !me.shown.has(k) ? ' hid' : '';
-    return `<span class="qw ${c}${hid}" data-w="${k}">${esc(t)}</span>`; };
+    return `<span class="qw ${c}${hid}${hit}" data-w="${k}">${esc(t)}</span>`; };
   // ruku sign in the margin, as printed: ruku of the surah above, its ayahs inside, ruku of the para below
   const ruku = ([s, a, j]) => `<span class="rk" role="img" aria-label="Ruku ${s} of the surah, ${a} ayahs, ruku ${j} of the para"><i>${QD(s)}</i><b>ع<i>${QD(a)}</i></b><i>${QD(j)}</i></span>`;
   const BIS = '<span class="bis">بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِیْمِ</span>';
   const line = l => l.t === 's' ? `<div class="ql sn "><span class="snm">سُوْرَةُ ${SURAH_Q[l.s - 1]} <i>${QD(l.s)}</i></span>${l.b ? BIS : ''}<span class="snm">رُكُوْعَاتُهَا <i>${QD(meta.rukus[l.s - 1])}</i></span></div>` : l.t === 'b' ? `<div class="ql c">${BIS}</div>` : `<div class="ql ${l.c ? 'c' : ''}">${l.w.map(word).join(' ')}${(l.r || []).map(ruku).join('')}</div>`;
-  const headSurah = +(lines.find(l => l.w)?.w[0][0].split(':')[0] || surahOf(p));
+  // word-by-word view: every word with its meaning under it, so lines wrap and are not the print's 16
+  const tiles = (ws, tar) => `<div class="tws">${ws.map((w, i) => w[2] ? `<span class="tw end">${word(w)}</span>` : ws[i - 1]?.[0] === w[0] ? '' : `<span class="tw"><span>${ws.filter(x => x[0] === w[0]).map(word).join('')}</span><small lang="ur">${esc(tar[w[0]] || '–')}</small></span>`).join('')}</div>`;
+  const body = (lines, tar) => { if (!tar) return lines.map(line).join('');
+    const out = []; let run = []; const end = () => { if (run.length) out.push(tiles(run, tar)); run = []; };
+    for (const l of lines) l.t === 'a' ? run.push(...l.w) : (end(), out.push(line(l))); end(); return out.join(''); };
+  const sheet = ([x, lines, tar]) => { const hs = +(lines.find(l => l.w)?.w[0][0].split(':')[0] || surahOf(x));
+    return `<div class="mzpage ${rec ? 'marking' : ''}${tar ? ' tar' : ''}" data-p="${x}" dir="rtl" lang="ar"><div class="mzhd"><span>${PARA_Q[paraOf(x) - 1]} <i>${QD(paraOf(x))}</i></span><b>${QD(pn(x))}</b><span>${SURAH_Q[hs - 1]} <i>${QD(hs)}</i></span></div><div class="mzin">${body(lines, tar)}</div></div>`; };
   const cnt = k => rec ? Object.values(rec.marks).filter(m => k.includes(m.kind)).length : 0;
   const here = Object.values(wk).filter(m => m.page === p);
   $('#mz').innerHTML = `
   <div class="mzbar"><a href="#${esc(backTo(me.sid))}">← ${first}</a>
-   <select id="mzPara" aria-label="Go to para">${meta.para.map((x, i) => `<option value="${x}" ${paraOf(p) === i + 1 ? 'selected' : ''}>Para ${i + 1}</option>`).join('')}</select>
-   <select id="mzSurah" aria-label="Go to surah">${meta.surah.map((x, i) => `<option value="${x}" ${surahOf(p) === i + 1 ? 'selected' : ''}>${i + 1}. ${SURAH[i]}</option>`).join('')}</select>
+   <button data-m="goto">Go to</button><button data-m="find">Search</button>
    <button class="sm" data-m="zoom" aria-label="Text size">${me.zoom === 1 ? 'A+' : 'A−'}</button></div>
+  <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
   ${rec ? `<div class="mzrec"><b>${SES[rec.session]}</b><span><i class="dot m-mistake"></i>${cnt(['mistake', 'tajweed'])} mistakes</span><span><i class="dot m-atkan"></i>${cnt(['atkan'])} stops</span><button class="sm pri" data-m="finish">Finish</button></div>` : ''}
-  <div class="mzpage ${rec ? 'marking' : ''}" id="mzPage" dir="rtl" lang="ar"><div class="mzhd"><span>${PARA_Q[paraOf(p) - 1]} <i>${QD(paraOf(p))}</i></span><b>${QD(pn(p))}</b><span>${SURAH_Q[headSurah - 1]} <i>${QD(headSurah)}</i></span></div><div class="mzin">${lines.map(line).join('')}</div></div>
-  <div class="mznav"><button data-m="next" ${p >= meta.pages ? 'disabled' : ''}>← Next</button><b>Page ${pn(p)}</b><button data-m="prev" ${p <= 1 ? 'disabled' : ''}>Back →</button></div>
+  <div id="mzPages">${loaded.map(sheet).join('')}</div>
+  ${me.auto ? `<div class="mzauto"><button data-m="pause" class="pri">${me.auto.on ? 'Pause' : 'Play'}</button><button data-m="slow" aria-label="Slower">−</button><span>${paceText(me.auto.lv)}</span><button data-m="fast" aria-label="Faster">+</button><button data-m="auto">Stop</button></div>` : `<div class="mznav"><button data-m="next" ${p >= meta.pages ? 'disabled' : ''}>← Next</button><b>Page ${pn(p)}</b><button data-m="prev" ${p <= 1 ? 'disabled' : ''}>Back →</button></div>`}
   ${rec ? `<p class="note">Press and hold a word to mark a mistake, a stop or tajweed. <button class="link" data-m="cancel">Cancel this recitation</button></p>`
    : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${Object.entries(SES).map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.</span></div>`
    : `<div class="bar" style="margin-top:12px"><button data-m="hide" class="${me.hide ? 'on' : ''}">${me.hide ? 'Show all words' : 'Test myself: hide words'}</button>${me.hide ? '<span class="muted">Recite, then tap a word to check it.</span>' : ''}</div>`}
   ${waiting() ? `<div class="card" style="margin-top:12px;border-color:var(--gold)"><b>${waiting()} recitation${waiting() > 1 ? 's' : ''} waiting to be sent.</b> <button class="sm" data-m="flush">Send now</button></div>` : ''}
   ${!rec && here.length ? `<p class="note">Highlighted words had mistakes before. They fade with each clean recitation and clear after ${CLEAN}.${teach ? ' Press and hold one to change or remove it.' : ''}</p>` : ''}
   ${teach && !rec && (hist[me.sid] || []).length ? `<details class="card" style="margin-top:12px"><summary>Recent recitations</summary>${hist[me.sid].slice(0, 8).map(r => `<div class="award"><div class="grow"><b>${SES[r.session]}</b>, ${r.from_page === r.to_page ? 'page ' + pn(r.from_page) : `pages ${pn(r.from_page)} to ${pn(r.to_page)}`}<br><span class="muted">${esc(r.lesson_date)}: ${r.mistakes} mistakes, ${r.atkan} stops</span></div><button class="sm dang" data-m="del" data-id="${esc(r.id)}">Remove</button></div>`).join('')}</details>` : ''}
-  <p class="note">Quran text and font: Indopak Nastaleeq by Ayman Siddiqui and R. Siddiqua. 16-line layout: <a href="https://qul.tarteel.ai/resources/mushaf-layout/indopak-16-lines-layout-taj-company" target="_blank" rel="noopener">Quranic Universal Library (Tarteel)</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted to this app's file format.</p>`;
+  <p class="note">Quran text and font: Indopak Nastaleeq by Ayman Siddiqui and R. Siddiqua. 16-line layout: <a href="https://qul.tarteel.ai/resources/mushaf-layout/indopak-16-lines-layout-taj-company" target="_blank" rel="noopener">Quranic Universal Library (Tarteel)</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted to this app's file format.${tarOn ? ` Word-by-word tarjama: ${meta.tarjama.link ? `<a href="${esc(meta.tarjama.link)}" target="_blank" rel="noopener">${esc(meta.tarjama.name)}</a>` : esc(meta.tarjama.name)}.` : ''}</p>`;
   fit();
+  if (typeof wasTop === 'number' && pageEl(p)) scrollBy({ top: pageEl(p).getBoundingClientRect().top - wasTop, behavior: 'instant' });
 }
+const pageEl = p => document.querySelector(`.mzpage[data-p="${p}"]`);
 /* one text size for the page: the longest line just fits the width */
 function fit(){
-  const pg = $('#mzPage'); if (!pg) return; const box = pg.querySelector('.mzin'); box.style.width = 'auto'; box.style.fontSize = '20px'; box.classList.add('measure');
+  for (const pg of document.querySelectorAll('.mzpage')) fitPage(pg);
+}
+function fitPage(pg){
+  const box = pg.querySelector('.mzin'); if (pg.classList.contains('tar')) { box.style.fontSize = 26 * (S.zoom > 1 ? 1.35 : 1) + 'px'; return; } box.style.width = 'auto'; box.style.fontSize = '20px'; box.classList.add('measure');
   let w = 1; for (const l of box.querySelectorAll('.ql:not(.sn)')) w = Math.max(w, l.getBoundingClientRect().width);
   box.classList.remove('measure');
   const room = pg.clientWidth - 16, size = Math.min(44, 20 * room / (w + 36) * .985) * S.zoom;
   box.style.fontSize = size + 'px'; box.style.width = S.zoom > 1 ? room * S.zoom + 'px' : 'auto';
 }
-addEventListener('resize', () => { if ($('#mzPage')) fit(); });
+addEventListener('resize', () => { if ($('#mzPages')) fit(); });
 
 const keep = () => { if (!store.set(dKey(S.sid), S.rec)) toast('This phone is out of storage. Press Finish soon so marks are not lost.'); };
-function go(p){ p = Math.max(1, Math.min(meta.pages, p)); if (p === S.page) return; const was = S.page; S.page = p; S.shown.clear();
-  if (S.rec) { S.rec.from = Math.min(S.rec.from, p); S.rec.to = Math.max(S.rec.to, p); keep(); }
+const heard = p => { if (S.rec) { S.rec.from = Math.min(S.rec.from, p); S.rec.to = Math.max(S.rec.to, p); keep(); } };
+function go(p, hit){ p = Math.max(1, Math.min(meta.pages, p)); if (p === S.page && !hit) return; const was = S.page; S.page = p; S.shown.clear(); S.hit = hit || new Set(); heard(p);
   draw().catch(e => { S.page = was; toast(e.message); }); }
-function mark(k, kind, note){ if (kind) S.rec.marks[k] = { kind, page: S.rec.marks[k]?.page || S.page, note: note || '' }; else delete S.rec.marks[k]; keep(); draw(); }
+function mark(k, kind, note, p){ if (kind) heard(p); if (kind) S.rec.marks[k] = { kind, page: S.rec.marks[k]?.page || p, note: note || '' }; else delete S.rec.marks[k]; keep(); draw(); }
 /* press and hold: choose mistake, stop or tajweed. Works on this recitation, or on an earlier mark */
 function markMenu(k){
   const old = !S.rec && weak(S.sid)[k]; if (!S.rec && !old) return;
+  const p = +document.querySelector(`.qw[data-w="${k}"]`).closest('.mzpage').dataset.p;
   const c = old || S.rec.marks[k] || {}, text = [...document.querySelectorAll(`.qw[data-w="${k}"]`)].map(x => x.textContent).join('');
   dlg.innerHTML = `<form method="dialog"><h3 class="mkw" dir="rtl" lang="ar">${esc(text)}</h3><div class="full mkb">${Object.entries(KIND).map(([v, t]) => `<button type="button" class="m-${v} ${c.kind === v ? 'cur' : ''}" data-k="${v}">${c.kind === v ? '✓ ' : ''}${t}</button>`).join('')}</div>
    <label class="full">Note (optional)<input name="note" maxlength="300" value="${esc(c.note || '')}"></label><p class="err full" id="ferr"></p>
    <div class="acts">${c.kind ? '<button type="button" class="dang" data-k="" style="margin-right:auto">Remove mark</button>' : ''}<button type="button" id="mkX">Close</button></div></form>`;
   const f = dlg.querySelector('form'); f.onsubmit = e => e.preventDefault(); $('#mkX').onclick = () => dlg.close();
   f.onclick = async e => { const b = e.target.closest('[data-k]'); if (!b) return; const kind = b.dataset.k || null, note = f.note.value.trim();
-    if (!old) { dlg.close(); mark(k, kind, note); return; }
+    if (!old) { dlg.close(); mark(k, kind, note, p); return; }
     f.querySelectorAll('button').forEach(x => x.disabled = true);
     const { error } = await sb.rpc('change_mark', { rid: old.recitation_id, s: old.surah, a: old.ayah, w: old.word, new_kind: kind, new_note: note });
     if (error) { $('#ferr').textContent = 'Not changed: ' + error.message; f.querySelectorAll('button').forEach(x => x.disabled = false); return; }
@@ -193,15 +209,106 @@ function finishDialog(){
   dlg.showModal();
 }
 
+/* ---------- auto scroll ---------- */
+const PACE = [10, 8, 6, 5, 4, 3, 2, 1.5, 1, .5]; // minutes for one page, slow to fast
+const paceText = lv => PACE[lv] === .5 ? '30 sec a page' : `${PACE[lv]} min a page`;
+let lock = null, touching = false;
+addEventListener('pointerdown', e => { touching = !!e.target.closest?.('.mzpage'); });
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { touching = false; });
+const awake = async () => { try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may dim */ } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S?.auto) awake(); });
+function startAuto(){
+  const me = S; me.auto = { on: true, lv: store.get('zia-pace') ?? 5 }; me.zoom = 1; awake();
+  let last = 0, part = 0, busy = false;
+  const stop = msg => { if (S === me) stopAuto(); if (msg) toast(msg); };
+  const tick = t => {
+    if (!me.auto) return; if (S !== me || !$('#mz')) { me.auto = null; lock?.release().catch(() => {}); return; }
+    requestAnimationFrame(tick); const dt = Math.min(100, t - (last || t)); last = t;
+    const el = pageEl(me.page); if (!el || busy || !me.auto.on || dlg.open || touching) return;
+    part += dt / 1000 * el.offsetHeight / (PACE[me.auto.lv] * 60);
+    if (part >= 1) { const d = Math.floor(part), y = scrollY; part -= d; scrollBy({ top: d, behavior: 'instant' });
+      if (scrollY === y && me.page + 2 >= meta.pages) return stop('This is the end of the Quran.'); }
+    // the page has moved off the top: make the next one the current page
+    if (el.getBoundingClientRect().bottom < 70 && me.page < meta.pages) { busy = true; me.page++; me.shown.clear(); heard(me.page);
+      draw().catch(e => { me.page--; stop(e.message); }).finally(() => { busy = false; }); }
+  };
+  draw().then(() => requestAnimationFrame(tick)).catch(e => stop(e.message));
+}
+function stopAuto(){ S.auto = null; lock?.release().catch(() => {}); lock = null; draw().then(() => pageEl(S.page)?.scrollIntoView({ block: 'nearest' })).catch(e => toast(e.message)); }
+
+/* ---------- go to a para, surah, ayah or page ---------- */
+const plain = t => t.toLowerCase().replace(/[^a-z0-9]/g, '');
+async function ayahPage(s, a){ // where an ayah starts, and its words
+  for (let p = meta.surah[s - 1]; p <= meta.pages; p++) { const ws = (await getPage(p)).flatMap(l => l.w || []).filter(w => w[0].startsWith(`${s}:${a}:`)); if (ws.length) return [p, new Set(ws.map(w => w[0]))]; if (s < 114 && p > meta.surah[s]) break; }
+  return null;
+}
+function gotoDialog(){
+  dlg.innerHTML = `<form method="dialog"><h3>Go to</h3><input class="full" name="q" type="search" autocomplete="off" aria-label="Surah, para, ayah or page" placeholder="Surah name, 2:255, or a page number">
+   <div class="full chips"><button type="button" class="chip on" data-tab="s">Surah</button><button type="button" class="chip" data-tab="p">Para</button></div><div class="full mzlist"></div><p class="err full" id="ferr"></p><div class="acts"><button type="button" id="gX">Close</button></div></form>`;
+  const f = dlg.querySelector('form'), box = f.querySelector('.mzlist'); let tab = 's';
+  const row = (at, n, en, ar, p) => `<button type="button" data-at="${at}"><b>${n}</b><span>${en}<small>page ${pn(p)}</small></span><i lang="ar" dir="rtl">${ar}</i></button>`;
+  const list = () => { const raw = f.q.value.trim().replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x6f0), q = plain(raw), top = [], ay = raw.match(/^(\d+)\s*[:. ]\s*(\d+)$/), num = /^\d+$/.test(raw) ? +raw : 0;
+    if (ay && ay[1] >= 1 && ay[1] <= 114) top.push(`<button type="button" data-ay="${+ay[1]}:${+ay[2]}"><b>→</b><span>${SURAH[ay[1] - 1]}, ayah ${+ay[2]}</span></button>`);
+    if (num >= pn(1) && num <= pn(meta.pages)) top.push(`<button type="button" data-at="${num - pn(0)}"><b>→</b><span>Page ${num}</span></button>`);
+    const ar = raw && !q ? rx(raw) : null;
+    const s = SURAH.map((n, i) => (!raw || num === i + 1 || (!num && !ay && q && plain(n).includes(q)) || (ar && ar.test(norm(SURAH_Q[i])))) ? row(meta.surah[i], i + 1, n, SURAH_Q[i], meta.surah[i]) : '').join('');
+    const p = PARA_Q.map((n, i) => (!raw || num === i + 1 || (ar && ar.test(norm(n)))) ? row(meta.para[i], i + 1, 'Para ' + (i + 1), n, meta.para[i]) : '').join('');
+    box.innerHTML = top.join('') + (tab === 's' ? s : p) || '<p class="muted">Nothing found.</p>';
+    f.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); };
+  f.q.oninput = list; list(); $('#gX').onclick = () => dlg.close();
+  f.onsubmit = e => { e.preventDefault(); if (f.q.value.trim()) box.querySelector('button')?.click(); };
+  f.onclick = async e => { const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.tab) { tab = b.dataset.tab; list(); }
+    if (b.dataset.at) { dlg.close(); jump(+b.dataset.at); }
+    if (b.dataset.ay) { try { const r = await ayahPage(...b.dataset.ay.split(':').map(Number)); if (r) { dlg.close(); jump(...r); } else $('#ferr').textContent = 'That surah does not have this ayah.'; } catch (x) { $('#ferr').textContent = x.message; } } };
+  dlg.showModal();
+}
+/* a jump during a recitation would count every page between, so it is not allowed there */
+function jump(p, hit){
+  if (S.rec && (p < S.rec.from - 1 || p > S.rec.to + 1)) { toast('Finish this recitation first, then go to another place.'); return; }
+  if (S.auto) S.auto = null; go(p, hit || new Set()); pageEl(p)?.scrollIntoView({ block: 'nearest' });
+}
+
+/* ---------- search ---------- */
+/* Letters only, so zabar, zer, pesh and different keyboards do not matter. The small alif, zer and pesh
+   that stand for a long vowel are kept, because people type some of them as letters and leave out others. */
+const norm = t => [...t].map(c => meta.letters?.[c] || c).join('').normalize('NFD').replace(/[ىيېےۓ]/g, 'ی').replace(/ک/g, 'ك').replace(/[ھہۃةۂ]/g, 'ه').replace(/ٱ/g, 'ا').replace(/ں/g, 'ن').replace(/[^ا-غف-وی\u0670\u0656\u0657پچڈڑژگٹ ]/g, '').replace(/\u0640/g, '');
+const rx = q => { const t = norm(q).replace(/[\u0670\u0656\u0657]/g, '').trim(); if (t.replace(/ /g, '').length < 2) return null;
+  return new RegExp([...t.replace(/ +/g, ' ')].map(c => (c === ' ' ? ' *' : c === 'ا' ? '(?:ا|\u0670[وی]?)' : c === 'ی' ? '[ی\u0656]' : c === 'و' ? '[و\u0657]' : c) + '[\u0670\u0656\u0657]*').join(''), 'g'); };
+let index = null;
+async function getIndex(){
+  if (index) return index; const out = [], at = {};
+  for (let i = 0; i < meta.files.length; i++) { const f = await getFile(i), tar = meta.tarjama ? await getFile(i, 'tarjama', meta.tarjama.files[i]) : null;
+    f.pages.forEach((pg, n) => { for (const l of pg) for (const [k, t, end] of l.w || []) { if (end) continue; const id = k.slice(0, k.lastIndexOf(':')); let y = at[id]; if (!y) out.push(y = at[id] = { id, p: f.from + n, ws: [] });
+      const w = y.ws[y.ws.length - 1]; if (w && w.k === k) { w.t += t; } else y.ws.push({ k, t, p: f.from + n, m: tar?.[k] || '' }); } }); }
+  for (const y of out) for (const [src, key] of [['t', 'ar'], ['m', 'ur']]) { let s = ''; y[key + 'At'] = []; for (const w of y.ws) { y[key + 'At'].push(s.length); s += norm(w[src]) + ' '; } y[key] = s; }
+  return index = out;
+}
+function hits(y, re, key){ const set = new Set(), at = y[key + 'At']; re.lastIndex = 0; let m;
+  while ((m = re.exec(y[key]))) { const a = m.index, b = a + m[0].trimEnd().length; at.forEach((x, i) => { if (x < b && (at[i + 1] ?? y[key].length) - 1 > a) set.add(i); }); if (!m[0]) break; }
+  return set; }
+function findDialog(){
+  dlg.innerHTML = `<form method="dialog"><h3>Search the Quran</h3><input class="full" name="q" type="search" dir="auto" autocomplete="off" aria-label="Words to search" placeholder="${meta.tarjama ? 'Arabic or Urdu words' : 'Arabic words, like رب العالمين'}"><p class="full muted" id="fN" style="margin:0" aria-live="polite">Zabar, zer and pesh are not needed.</p><div class="full mzlist"></div><div class="acts"><button type="button" id="gX">Close</button><button class="pri">Search</button></div></form>`;
+  const f = dlg.querySelector('form'), box = f.querySelector('.mzlist'), say = $('#fN'); let found = [], run = 0;
+  const search = async () => { const re = rx(f.q.value), me = ++run; found = []; box.innerHTML = ''; if (!re) { say.textContent = 'Type at least two Arabic letters.'; return; }
+    say.textContent = 'Searching…'; let all; try { all = await getIndex(); } catch (e) { say.textContent = e.message; return; } if (me !== run || !dlg.open) return;
+    for (const y of all) { const ar = hits(y, re, 'ar'), set = ar.size ? ar : meta.tarjama ? hits(y, re, 'ur') : ar; if (set.size) found.push({ y, set }); }
+    say.textContent = found.length ? `Found in ${found.length} ayah${found.length > 1 ? 's' : ''}.${found.length > 100 ? ' The first 100 are shown. Add a word to narrow it.' : ''}` : 'Nothing found. Check the spelling, or try fewer words.';
+    box.innerHTML = found.slice(0, 100).map(({ y, set }, i) => { const [s, a] = y.id.split(':'), first = Math.min(...set), lo = Math.max(0, first - 4), hi = Math.min(y.ws.length, lo + 14);
+      return `<button type="button" class="res" data-i="${i}"><small>${s}. ${SURAH[s - 1]}, ayah ${a} · page ${pn(y.ws[first].p)}</small><span class="rt" lang="ar" dir="rtl">${lo ? '… ' : ''}${y.ws.slice(lo, hi).map((w, j) => set.has(lo + j) ? `<mark>${esc(w.t)}</mark>` : esc(w.t)).join(' ')}${hi < y.ws.length ? ' …' : ''}</span></button>`; }).join(''); };
+  $('#gX').onclick = () => dlg.close(); f.onsubmit = e => { e.preventDefault(); search(); };
+  f.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const { y, set } = found[b.dataset.i]; dlg.close(); jump(y.ws[Math.min(...set)].p, new Set([...set].map(i => y.ws[i].k))); };
+  dlg.showModal();
+}
+
 /* ---------- taps ---------- */
 const main = $('#main'); let hold = null, held = false, hx = 0, hy = 0, sx = null, sy = 0;
 main.addEventListener('pointerdown', e => { const w = e.target.closest('.qw'); held = false; clearTimeout(hold); if (w && canMark()) { hx = e.clientX; hy = e.clientY; hold = setTimeout(() => { held = true; markMenu(w.dataset.w); }, 500); } });
 main.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - hx, e.clientY - hy) > 10) clearTimeout(hold); });
 for (const t of ['pointerup', 'pointercancel', 'pointerleave']) main.addEventListener(t, () => clearTimeout(hold));
 main.addEventListener('contextmenu', e => { if (e.target.closest('.mzpage')) e.preventDefault(); });
-main.addEventListener('touchstart', e => { sx = e.target.closest('.mzpage') && e.touches.length === 1 && S?.zoom === 1 ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
+main.addEventListener('touchstart', e => { sx = e.target.closest('.mzpage') && e.touches.length === 1 && S?.zoom === 1 && !S.auto ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
 main.addEventListener('touchend', e => { if (sx == null || held) return; const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(S.page + (dx > 0 ? 1 : -1)); }, { passive: true });
-main.addEventListener('change', e => { if (e.target.id === 'mzPara' || e.target.id === 'mzSurah') go(+e.target.value); });
 main.addEventListener('click', async e => {
   const w = e.target.closest('.qw');
   if (w) { if (held) { held = false; return; } const k = w.dataset.w;
@@ -210,6 +317,11 @@ main.addEventListener('click', async e => {
   const b = e.target.closest('[data-m]'); if (!b) return; const a = b.dataset.m;
   if (a === 'next') go(S.page + 1); if (a === 'prev') go(S.page - 1);
   if (a === 'zoom') { S.zoom = S.zoom === 1 ? 1.5 : 1; draw(); }
+  if (a === 'goto') gotoDialog(); if (a === 'find') findDialog();
+  if (a === 'tar') { S.tar = !S.tar; store.set('zia-tar', S.tar || null); draw().catch(e => { S.tar = false; toast(e.message); }); }
+  if (a === 'auto') { S.auto ? stopAuto() : startAuto(); }
+  if (S.auto && a === 'pause') { S.auto.on = !S.auto.on; b.textContent = S.auto.on ? 'Pause' : 'Play'; }
+  if (S.auto && (a === 'slow' || a === 'fast')) { S.auto.lv = Math.max(0, Math.min(PACE.length - 1, S.auto.lv + (a === 'fast' ? 1 : -1))); store.set('zia-pace', S.auto.lv); main.querySelector('.mzauto span').textContent = paceText(S.auto.lv); }
   if (a === 'hide') { S.hide = !S.hide; S.shown.clear(); draw(); }
   if (a === 'retry') rerender(); if (a === 'finish') finishDialog(); if (a === 'flush') { await flush(); if ($('#mz')) mount(); }
   if (a === 'start') { S.rec = { id: crypto.randomUUID(), session: b.dataset.v, date: today(), at: new Date().toISOString(), from: S.page, to: S.page, marks: {} }; keep(); draw(); }

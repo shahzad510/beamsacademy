@@ -8,6 +8,9 @@ The reader (`web/mushaf.js`) stays hidden while `QURAN` is `'off'` in `web/confi
    [font](https://qul.tarteel.ai/resources/font/242) (woff2).
 2. `pip install fonttools brotli`, then `python3 tools/build_quran.py LAYOUT.db WORDS.db FONT.woff2 --compare OTHER.json`
    It checks surahs, ayahs, word order, lines and pages, and writes `web/quran/` only if all of it is right.
+   Word-by-word tarjama is optional: add `--tarjama FILE.json --tarjama-name "Whose it is" --tarjama-link URL`.
+   The file is `{"2:255:1": "meaning"}` with the same word numbers as the words file. Use only text we have permission to publish.
+   Without it the tarjama button does not appear.
 3. Run `supabase/migrations/0004_quran_marks.sql`.
 4. Set `QURAN: 'staff'` so a hafiz can check the pages, then `'all'` once they are approved.
 
