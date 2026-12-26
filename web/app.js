@@ -24,7 +24,7 @@ let mz = null;             // the 16-line Quran (mushaf.js)
 let me = null;             // profile row of the signed-in person
 let ui = {};               // remembered choices
 let route = '';
-const D = { teachers: [], classes: [], students: [], profiles: [], links: [], lessons: {}, awards: {}, recent: [], off: [5], holidays: [], wall: {} };
+const D = { teachers: [], classes: [], students: [], profiles: [], links: [], lessons: {}, awards: {}, recent: [], off: [5], holidays: [], wall: {}, notes: {}, latestNote: {}, feedback: [] };
 const demoTag = x => x && x.is_demo ? ' <span class="pill demo">Demo</span>' : '';
 const cls = id => D.classes.find(c => c.id === id);
 const tch = id => D.teachers.find(t => t.id === id);
@@ -58,6 +58,11 @@ async function loadAll(){
     D.profiles = await q(sb.from('profiles').select('*').order('created_at'), 'Loading accounts');
     D.links = await q(sb.from('parent_students').select('*'), 'Loading parents');
   }
+  if (!isS()) { const fb = await sb.from('feedback').select('*').order('created_at', { ascending:false }).limit(300); D.feedback = fb.error ? [] : fb.data; }
+  if (isPa() && D.students.length) {
+    const { data } = await sb.from('daily_notes').select('*').in('student_id', D.students.map(x => x.id)).order('note_date', { ascending:false }).limit(D.students.length * 3);
+    D.latestNote = {}; for (const n of data || []) if (!D.latestNote[n.student_id]) D.latestNote[n.student_id] = n;
+  }
   if (!isS()) D.recent = (await q(sb.from('lessons').select('*').order('lesson_date', { ascending:false }).limit(15), 'Loading lessons')).map(r => ({ ...fromRow(r), student_id:r.student_id }));
 }
 async function loadStudent(sid){
@@ -66,6 +71,7 @@ async function loadStudent(sid){
     q(sb.from('awards').select('*').eq('student_id', sid).order('awarded_on', { ascending:false }), 'Loading awards'),
   ]);
   D.lessons[sid] = l.map(fromRow); D.awards[sid] = a;
+  if (!isS()) { const { data } = await sb.from('daily_notes').select('*').eq('student_id', sid).order('note_date', { ascending:false }).limit(60); D.notes[sid] = data || []; }
 }
 
 /* ---------- calendar, streaks, summaries ---------- */
@@ -123,7 +129,7 @@ let uiTimer = null;
 function setUi(k, v){ if (ui[k] === v || !me) return; ui[k] = v; try{ localStorage.setItem('zia-ui-'+me.id, JSON.stringify(ui)); }catch(e){} clearTimeout(uiTimer); uiTimer = setTimeout(saveUi, 1500); }
 function saveUi(){ clearTimeout(uiTimer); if (me) sb.from('ui_state').upsert({ user_id: me.id, state: ui, updated_at: new Date().toISOString() }).then(()=>{}); }
 addEventListener('pagehide', saveUi);
-addEventListener('beforeunload', e => { if (typeof REG !== 'undefined' && REG.dirty.size) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (typeof REG !== 'undefined' && regCount()) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- gate: splash, sign in, sign up ---------- */
 const MINSPLASH = Date.now() + 1400;
@@ -242,7 +248,7 @@ function allowed(r){
   if (isS()) return r === 'me';
   if (r.startsWith('s-')) return !!stu(r.slice(2));
   if (isPa()) return r === 'kids';
-  return ['overview','students','register'].includes(r) || (isP() && ['classes','teachers','people','calendar'].includes(r));
+  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback'].includes(r));
 }
 
 /* ---------- views ---------- */
@@ -300,8 +306,9 @@ function vPeople(){
 }
 function vKids(){
   const kids = D.students.sort(byName);
-  return `<div class="bar"><h2 class="grow">My children</h2></div>
-  ${kids.length ? `<div class="grid">${kids.map(s => `<div class="card click" data-go="s-${esc(s.id)}" style="cursor:pointer"><h3>${esc(s.name)}</h3><div class="muted">${esc(cls(s.class_id)?.name || '')}</div><p class="big"><b>${esc(s.paras_done||0)}</b> of 30 paras</p>${journey(+s.paras_done||0, 0)}<p style="margin:10px 0 0"><span class="btn" style="display:inline-flex;align-items:center">Open progress →</span></p></div>`).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}`;
+  return `<div class="bar"><h2 class="grow">My children</h2><button data-a="feedback">Send feedback</button></div>
+  ${kids.length ? `<div class="grid">${kids.map(s => `<div class="card click" data-go="s-${esc(s.id)}" style="cursor:pointer"><h3>${esc(s.name)}</h3><div class="muted">${esc(cls(s.class_id)?.name || '')}</div><p class="big"><b>${esc(s.paras_done||0)}</b> of 30 paras</p>${journey(+s.paras_done||0, 0)}${D.latestNote[s.id] ? `<div class="note1 ${D.latestNote[s.id].note_date === today() ? 'today' : ''}" style="margin-top:12px"><span class="nd">Teacher's note · ${D.latestNote[s.id].note_date === today() ? 'Today' : esc(D.latestNote[s.id].note_date)}</span><p>${esc(D.latestNote[s.id].note)}</p></div>` : ''}<p style="margin:10px 0 0"><span class="btn" style="display:inline-flex;align-items:center">Open progress →</span></p></div>`).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
+  ${D.feedback.length ? `<h3 style="margin-top:22px">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
 }
 const RANGES = [['all','All time'],['90','Last 3 months'],['30','Last month']];
 function cutDate(){ if (!ui.range || ui.range === 'all') return ''; const d = new Date(); d.setDate(d.getDate() - +ui.range); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -332,6 +339,7 @@ function vStudent(id){
     ${st.cur >= 3 ? `<button class="sm" data-a="shareStreak" data-id="${esc(id)}">Share this streak</button>` : ''}</div>
   </div>
   <div class="card" style="margin-top:16px"><h3>This week</h3><p class="summary">${weekSummary(s, r)}</p></div>
+  ${isS() ? '' : notesCard(id)}
   ${quranOn() ? mz.card(id) : ''}
   <div class="prof" style="margin-top:16px">
    <div class="card"><h3>How each lesson is going</h3><p class="muted" style="margin-top:-6px">Average of the last ${r10.length || 10} lessons</p>
@@ -364,8 +372,83 @@ function vStudent(id){
 }
 const SHOWALL = new Set();
 
+/* ---------- daily notes for parents ---------- */
+function notesCard(id){
+  const ns = D.notes[id] || [], t = today(), canW = isP() || isT(), todays = ns.find(n => n.note_date === t);
+  const show = ns.slice(0, NOTESALL.has(id) ? 60 : 5);
+  return `<div class="card notes" style="margin-top:16px"><div class="bar" style="margin:0 0 6px"><h3 class="grow" style="margin:0">Teacher's daily notes</h3>${canW ? `<button class="sm pri" data-a="note" data-id="${esc(id)}">${todays ? "Edit today's note" : "Write today's note"}</button>` : ''}</div>
+   <p class="muted" style="margin:0 0 8px">For parents. Students don't see these notes.</p>
+   ${show.length ? show.map(n => `<div class="note1 ${n.note_date === t ? 'today' : ''}"><span class="nd">${n.note_date === t ? 'Today' : esc(n.note_date)}</span><p>${esc(n.note)}</p></div>`).join('') : '<p class="muted">No notes yet.</p>'}
+   ${ns.length > 5 && !NOTESALL.has(id) ? `<button class="sm" data-a="notesAll" data-id="${esc(id)}">Show older notes</button>` : ''}</div>`;
+}
+const NOTESALL = new Set();
+async function saveNote(sid, date, text){
+  text = (text || '').trim();
+  if (text) await q(sb.from('daily_notes').upsert({ student_id: sid, note_date: date, note: text, updated_at: new Date().toISOString() }, { onConflict: 'student_id,note_date' }), 'Saving note');
+  else await q(sb.from('daily_notes').delete().eq('student_id', sid).eq('note_date', date), 'Removing note');
+}
+function noteForm(sid){
+  const t = today(), cur = (D.notes[sid] || []).find(n => n.note_date === t);
+  open(`<h3>Note for parents · ${esc(stu(sid)?.name)}</h3><p class="full muted" style="margin:0">Today, ${esc(t)}. Parents and the principal see this. The student doesn't.</p>
+   <label class="full">Note<textarea name="note" rows="5" maxlength="2000" placeholder="How was today? Behaviour, effort, what to practise at home…">${esc(cur?.note || '')}</textarea></label>`,
+   async d => { await saveNote(sid, t, d.note); delete D.lessons[sid]; });
+}
+
+/* ---------- feedback messages ----------
+   parent -> teacher (teacher + principal see it), parent -> principal (private),
+   teacher -> principal (private). The database rules enforce who can read what. */
+function feedbackForm(){
+  if (isT()) {
+    open(`<h3>Private message to the principal</h3><p class="full muted" style="margin:0">Only the principal reads this. Other teachers and parents can't see it.</p>
+     <label class="full">Message<textarea name="message" rows="6" maxlength="3000"></textarea></label>`,
+     async d => { clean(d); if (!d.message) return 'Please write a message.';
+       await q(sb.from('feedback').insert({ audience: 'principal', message: d.message }), 'Sending'); toast('Sent to the principal.'); });
+    return;
+  }
+  const kids = D.students.filter(k => cls(k.class_id)?.teacher_id);
+  if (!D.students.length) { toast('No children are linked to your account yet.'); return; }
+  const kidOpts = D.students.map(k => [k.id, k.name + (tch(cls(k.class_id)?.teacher_id) ? ' (teacher: ' + tch(cls(k.class_id)?.teacher_id).name + ')' : '')]);
+  open(`<h3>Send feedback</h3>
+   ${select('student_id','About which child',kidOpts,D.students[0].id,'full')}
+   <fieldset><legend>Who should read it?</legend>
+    <label class="chk full"><input type="radio" name="audience" value="teacher" ${kids.length?'checked':'disabled'}>The child's teacher. The principal can also read it.</label>
+    <label class="chk full"><input type="radio" name="audience" value="principal" ${kids.length?'':'checked'}>Only the principal (private). The teacher won't see it.</label></fieldset>
+   ${select('rating','How is the teacher doing? (optional)',[['','No rating'],['5','★★★★★ Excellent'],['4','★★★★ Good'],['3','★★★ OK'],['2','★★ Not good'],['1','★ Poor']],'','full')}
+   <label class="full">Message<textarea name="message" rows="5" maxlength="3000" placeholder="What is going well, or what could be better?"></textarea></label>`,
+   async d => { clean(d); if (!d.message) return 'Please write a message.';
+     const tid = cls(stu(d.student_id)?.class_id)?.teacher_id || null;
+     if (d.audience === 'teacher' && !tid) return "This child's class has no teacher yet. Choose the principal instead.";
+     await q(sb.from('feedback').insert({ audience: d.audience, student_id: d.student_id, teacher_id: tid, rating: d.rating ? +d.rating : null, message: d.message }), 'Sending feedback');
+     toast(d.audience === 'teacher' ? 'Sent to the teacher and the principal.' : 'Sent privately to the principal.'); });
+}
+function fbItem(f, opts = {}){
+  const who = f.sender_id === me.id ? 'You' : (D.profiles.find(x => x.id === f.sender_id)?.full_name || (opts.parentLabel ? 'A parent' : 'Someone'));
+  const to = f.audience === 'teacher' ? 'To ' + esc(tch(f.teacher_id)?.name || 'the teacher') + ' (principal can read)' : 'Private to the principal' + (f.teacher_id && isP() ? ' · about ' + esc(tch(f.teacher_id)?.name || 'a teacher') : '');
+  const kid = f.student_id && stu(f.student_id) ? ' · about ' + esc(stu(f.student_id).name.split(' ')[0]) : '';
+  return `<div class="card fb ${isP() && !f.read_at ? 'unread' : ''} ${f.audience === 'principal' ? 'private' : ''}" style="margin-bottom:10px"><div class="bar" style="margin:0"><div class="grow"><b>${esc(who)}</b> ${f.rating ? `<span class="stars">${'★'.repeat(f.rating)}${'☆'.repeat(5-f.rating)}</span>` : ''}<br><span class="muted">${to}${kid} · ${esc(String(f.created_at).slice(0,10))}</span></div>
+    ${isP() && !f.read_at ? `<button class="sm" data-a="fbRead" data-fid="${esc(f.id)}">Mark as read</button>` : ''}${isP() ? `<button class="sm dang" data-a="fbDel" data-fid="${esc(f.id)}">Delete</button>` : ''}</div><p style="margin:10px 0 0;white-space:pre-wrap">${esc(f.message)}</p></div>`;
+}
+function vFeedback(){
+  if (isT()) {
+    const got = D.feedback.filter(f => f.audience === 'teacher'), sent = D.feedback.filter(f => f.sender_id === me.id);
+    return `<div class="bar"><h2 class="grow">Messages</h2><button class="pri" data-a="feedback">Private message to principal</button></div>
+    <h3>From parents</h3><p class="muted" style="margin-top:-6px">Parents' feedback to you. The principal can also read these.</p>
+    ${got.map(f => fbItem(f, { parentLabel: true })).join('') || '<p class="muted">No messages from parents yet.</p>'}
+    <h3 style="margin-top:20px">Sent by you to the principal</h3>${sent.map(f => fbItem(f)).join('') || '<p class="muted">Nothing sent yet.</p>'}`;
+  }
+  const ft = ui.fbT && tch(ui.fbT) ? ui.fbT : '', fa = ui.fbA || '';
+  const rows = D.feedback.filter(f => (!ft || f.teacher_id === ft) && (!fa || (fa === 'private' ? f.audience === 'principal' : f.audience === 'teacher')));
+  const rated = tid => { const a = D.feedback.filter(f => f.teacher_id === tid && f.rating).map(f => f.rating); return a.length ? a.reduce((x,y)=>x+y,0)/a.length : null; };
+  return `<div class="bar"><h2 class="grow">Feedback</h2></div>
+  <p class="muted">You see everything. Teachers only see parents' messages sent to them, never the private ones.</p>
+  <div class="grid" style="margin-bottom:16px">${D.teachers.filter(t => D.feedback.some(f => f.teacher_id === t.id && f.rating)).map(t => { const a = rated(t.id); return `<div class="card"><b>${esc(t.name)}</b>${demoTag(t)}<p class="big" style="margin:6px 0 0"><b>${a.toFixed(1)}</b> / 5 <span class="muted">parents' rating</span></p></div>`; }).join('')}</div>
+  <div class="bar"><select id="fbA" style="max-width:260px"><option value="">All messages</option><option value="teacher" ${fa==='teacher'?'selected':''}>Parents to teachers</option><option value="private" ${fa==='private'?'selected':''}>Private to me</option></select>
+   <select id="fbT" style="max-width:300px"><option value="">All teachers</option>${D.teachers.map(t => `<option value="${esc(t.id)}" ${ft===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
+  ${rows.map(f => fbItem(f)).join('') || '<div class="empty">No feedback yet.</div>'}`;
+}
+
 /* ---------- class register: the whole class on one screen ---------- */
-const REG = { key: '', rows: {}, dirty: new Set(), loading: false };
+const REG = { key: '', rows: {}, dirty: new Set(), notes: {}, noteDirty: new Set(), loading: false };
 function regClasses(){ const ids = myClassIds(); return D.classes.filter(c => !ids || ids.includes(c.id)); }
 function vRegister(){
   const cl = regClasses(); if (!cl.length) return '<div class="empty">No class to fill in yet.</div>';
@@ -376,8 +459,10 @@ function vRegister(){
     Promise.all([
       sb.from('lessons').select('*').in('student_id', kids.map(k => k.id)).eq('lesson_date', date),
       sb.from('lessons').select('student_id,sabaq_para,lesson_date').in('student_id', kids.map(k => k.id)).lt('lesson_date', date).not('sabaq_para','is',null).order('lesson_date', { ascending:false }).limit(kids.length * 8),
-    ]).then(([a, b]) => {
-      REG.rows = {}; REG.dirty = new Set(); REG.key = key; REG.loading = false;
+      sb.from('daily_notes').select('student_id,note').in('student_id', kids.map(k => k.id)).eq('note_date', date),
+    ]).then(([a, b, nt]) => {
+      REG.rows = {}; REG.dirty = new Set(); REG.notes = {}; REG.noteDirty = new Set(); REG.key = key; REG.loading = false;
+      for (const n of nt.data || []) REG.notes[n.student_id] = n.note;
       for (const k of kids) { const prev = (b.data||[]).find(x => x.student_id === k.id); REG.rows[k.id] = { date, status: 'present', sabaqPara: prev?.sabaq_para ?? null }; }
       for (const x of a.data || []) REG.rows[x.student_id] = fromRow(x);
       render();
@@ -386,7 +471,7 @@ function vRegister(){
   }
   const chips = (sid, k, val) => `<div class="chips" role="group">${[4,3,2,1].map(g => `<button type="button" class="chip g${g} ${val===g?'on':''}" data-reg="${esc(sid)}" data-k="${k}" data-v="${g}" title="${GR[g]}">${GR[g]}</button>`).join('')}</div>`;
   const filled = kids.filter(k => REG.rows[k.id]?.id || REG.dirty.has(k.id)).length;
-  return `<div class="bar"><h2 class="grow">Class register</h2><button class="pri" id="regSave" ${REG.dirty.size?'':'disabled'}>Save ${REG.dirty.size || ''} ${REG.dirty.size===1?'student':'students'}</button></div>
+  return `<div class="bar"><h2 class="grow">Class register</h2><button class="pri" id="regSave" ${regCount()?'':'disabled'}>Save ${regCount() || ''} ${regCount()===1?'student':'students'}</button></div>
   <div class="bar"><select id="regClass" style="flex:2">${cl.map(c => `<option value="${esc(c.id)}" ${c.id===cid?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
    <input id="regDate" type="date" value="${esc(date)}" max="${today()}" style="flex:1"><span class="muted">${filled} of ${kids.length} filled</span></div>
   ${isOffDay(date) ? `<div class="card" style="margin-bottom:12px;border-color:var(--gold)">This day is a weekly off day or holiday. You can still record lessons if class was held.</div>` : ''}
@@ -400,14 +485,18 @@ function vRegister(){
     <label>Tarjama${chips(k.id,'tarjamaGrade',x.tarjamaGrade)}</label>
     <label>Writing<div class="chips"><button type="button" class="chip ${x.writingDone===true?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="true">Written ✓</button><button type="button" class="chip ${x.writingDone===false?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="false">Not done</button></div>${x.writingDone ? chips(k.id,'writingGrade',x.writingGrade) : ''}</label>
     <label>Mistakes<div class="rowin"><button type="button" class="chip" data-step="${esc(k.id)}" data-d="-1" aria-label="One less">−</button><input type="number" min="0" inputmode="numeric" value="${esc(x.mistakes??'')}" data-regin="${esc(k.id)}" data-k="mistakes" aria-label="Mistakes"><button type="button" class="chip" data-step="${esc(k.id)}" data-d="1" aria-label="One more">+</button></div></label>
-   </div>` : ''}</div>`; }).join('') || '<div class="empty">No active students in this class.</div>'}</div>`;
+   </div>` : ''}
+   <label class="regnote">Note for parents <span class="muted">(students don't see it)</span><input type="text" maxlength="2000" placeholder="Optional: how was today?" value="${esc(REG.notes?.[k.id] || '')}" data-regnote="${esc(k.id)}"></label></div>`; }).join('') || '<div class="empty">No active students in this class.</div>'}</div>`;
 }
+function regCount(){ return new Set([...REG.dirty, ...(REG.noteDirty || [])]).size; }
 async function saveRegister(){
-  const ids = [...REG.dirty]; if (!ids.length) return;
+  const ids = [...REG.dirty], nids = [...(REG.noteDirty || [])]; if (!ids.length && !nids.length) return;
   const rows = ids.map(sid => { const x = REG.rows[sid]; return toRow(sid, { ...x, date: REG.date || today() }); });
   for (const r of rows) for (const k in r) if (r[k] === undefined) r[k] = null;
   const b = $('#regSave'); if (b) { b.disabled = true; b.textContent = 'Saving…'; }
-  try { await q(sb.from('lessons').upsert(rows, { onConflict: 'student_id,lesson_date' }), 'Saving register'); toast(`Saved ${rows.length} student${rows.length>1?'s':''}`); REG.key = ''; for (const sid of ids) delete D.lessons[sid]; await loadAll(); render(); }
+  try { if (rows.length) await q(sb.from('lessons').upsert(rows, { onConflict: 'student_id,lesson_date' }), 'Saving register');
+    for (const sid of nids) await saveNote(sid, REG.date || today(), REG.notes[sid]);
+    const n = new Set([...ids, ...nids]).size; toast(`Saved ${n} student${n>1?'s':''}`); for (const sid of nids) delete D.lessons[sid]; REG.key = ''; for (const sid of ids) delete D.lessons[sid]; await loadAll(); render(); }
   catch (e) { if (b) { b.disabled = false; b.textContent = 'Save'; } }
 }
 
@@ -604,14 +693,16 @@ function recordForm(sid, date){
    <fieldset><legend>4. Tarjama (translation)</legend>${field('tarjama','What was covered',x.tarjama)}${select('tarjamaGrade','How well',gradeOpts,x.tarjamaGrade)}</fieldset>
    <fieldset><legend>5. Writing the sabaq</legend>${select('writingDone','Written?',[['','—'],['true','Yes, written'],['false','Not done']],x.writingDone == null ? '' : String(x.writingDone))}${select('writingGrade','Neatness',gradeOpts,x.writingGrade)}</fieldset>
    <fieldset><legend>Mistakes</legend>${field('mistakes','Mistakes',x.mistakes,'number')}${field('atkan','Stops (atkan)',x.atkan,'number')}${field('calligraphy','Calligraphy /10',x.calligraphy,'number')}</fieldset>
-   <label class="full">Teacher's remarks<textarea name="remarks">${esc(x.remarks||'')}</textarea></label>`,
-   async d => { clean(d); if (!d.date) return 'Date is needed.';
+   <label class="full">Remarks on the lesson <span class="muted">(the student can see these)</span><textarea name="remarks">${esc(x.remarks||'')}</textarea></label>
+   <label class="full">Note for parents <span class="muted">(parents and principal only)</span><textarea name="pnote" maxlength="2000">${esc((D.notes[sid] || []).find(n => n.note_date === (x.date || today()))?.note || '')}</textarea></label>`,
+   async d => { const pnote = d.pnote; delete d.pnote; clean(d); if (!d.date) return 'Date is needed.';
      for (const k of ['sabaqPara','lines','sabaqGrade','sabqiGrade','manzilGrade','tarjamaGrade','writingGrade','mistakes','atkan','calligraphy']) d[k] = num(d[k]);
      d.writingDone = d.writingDone == null ? null : d.writingDone === 'true';
      if (d.calligraphy != null) d.calligraphy = Math.min(10, d.calligraphy);
      d.revision = x.revision ?? null; d.callNote = x.callNote ?? null;
      if (x.id && date !== d.date) await q(sb.from('lessons').delete().eq('id', x.id), 'Saving');
-     await q(sb.from('lessons').upsert(toRow(sid, d), { onConflict: 'student_id,lesson_date' }), 'Saving lesson'); },
+     await q(sb.from('lessons').upsert(toRow(sid, d), { onConflict: 'student_id,lesson_date' }), 'Saving lesson');
+     const had = (D.notes[sid] || []).find(n => n.note_date === d.date); if ((pnote || '').trim() || had) await saveNote(sid, d.date, pnote); },
    x.id ? () => q(sb.from('lessons').delete().eq('id', x.id), 'Deleting') : null);
 }
 function holidayForm(){
@@ -638,9 +729,9 @@ function awardForm(sid, aid){
 
 /* ---------- routing and render ---------- */
 function navHtml(){
-  const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students']];
+  const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['feedback','Feedback'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students'],['feedback','Messages']];
   const cur = route.startsWith('q-') && isS() ? 'me' : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route;
-  return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&D.profiles.some(p=>p.role==='pending')?' •':''}</a>`).join('');
+  return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&D.profiles.some(p=>p.role==='pending')||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)?' •':''}</a>`).join('');
 }
 function render(){
   if (!me) return;
@@ -650,15 +741,15 @@ function render(){
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
   $('#nav').innerHTML = navHtml();
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
-  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : vOverview();
+  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : vOverview();
   if (h.startsWith('q-')) mz.mount();
   const c = $('#chart'); ro.disconnect(); if (c) { ro.observe(c); drawChart(); }
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
 }
-function confirmLeave(){ if (!REG.dirty.size) return true; const ok = window.confirm('You have register entries that are not saved. Leave without saving?'); if (ok) { REG.dirty = new Set(); REG.key = ''; } return ok; }
+function confirmLeave(){ if (!regCount()) return true; const ok = window.confirm('You have register entries that are not saved. Leave without saving?'); if (ok) { REG.dirty = new Set(); REG.noteDirty = new Set(); REG.key = ''; } return ok; }
 let lastHash = location.hash;
 addEventListener('hashchange', () => {
-  if (lastHash === '#register' && location.hash !== '#register' && REG.dirty.size && !confirmLeave()) { history.replaceState(null, '', '#register'); return; }
+  if (lastHash === '#register' && location.hash !== '#register' && regCount() && !confirmLeave()) { history.replaceState(null, '', '#register'); return; }
   lastHash = location.hash; if (location.hash.startsWith('#award-')) { showShared(location.hash.slice(7)); return; } render(); scrollTo(0,0); });
 $('#main').addEventListener('click', async e => {
   const go = e.target.closest('[data-go]'); if (go) { location.hash = go.dataset.go; return; }
@@ -674,18 +765,24 @@ $('#main').addEventListener('click', async e => {
   if (b.dataset.a === 'shareStreak') { const s = stu(id), st = streaks(D.lessons[id] || [], s.admission_on);
     shareDialog({ title: st.cur + ' day streak', sub: 'Lessons every class day, ma sha Allah.', name: (s.name||'').split(' ')[0], date: today(), kind: 'streak', link: null }); return; }
   if (b.dataset.a === 'showAll') { SHOWALL.add(id); render(); return; }
+  if (b.dataset.a === 'notesAll') { NOTESALL.add(id); render(); return; }
+  if (b.dataset.a === 'fbRead' && P) { await q(sb.from('feedback').update({ read_at: new Date().toISOString() }).eq('id', b.dataset.fid), 'Saving'); await refresh(); return; }
+  if (b.dataset.a === 'fbDel' && P) { if (!window.confirm('Delete this feedback for good?')) return; await q(sb.from('feedback').delete().eq('id', b.dataset.fid), 'Deleting'); await refresh(); return; }
   if (b.dataset.a === 'delHoliday') { await q(sb.from('holidays').delete().eq('holiday_date', b.dataset.date), 'Removing'); await refresh(); return; }
   ({ addStudent: P && (() => studentForm()), editStudent: P && (() => studentForm(id)), addTeacher: P && (() => teacherForm()), editTeacher: P && (() => teacherForm(id)),
      addClass: P && (() => classForm()), editClass: P && (() => classForm(id)), editPerson: P && (() => personForm(id)),
      addRecord: T && (() => recordForm(id)), editRecord: T && (() => recordForm(id, b.dataset.date)), paras: T && (() => parasForm(id)),
-     addAward: T && (() => awardForm(id)), editAward: T && (() => awardForm(id, b.dataset.aid)), addHoliday: P && (() => holidayForm()) })[b.dataset.a]?.();
+     addAward: T && (() => awardForm(id)), editAward: T && (() => awardForm(id, b.dataset.aid)), addHoliday: P && (() => holidayForm()), note: T && (() => noteForm(id)), feedback: (isPa() || isT()) && (() => feedbackForm()) })[b.dataset.a]?.();
 });
 $('#main').addEventListener('input', e => { if (e.target.id === 'q') { setUi('q', e.target.value); render(); }
-  const ri = e.target.dataset.regin; if (ri) { REG.rows[ri][e.target.dataset.k] = num(e.target.value); const fresh = !REG.dirty.has(ri); REG.dirty.add(ri); if (fresh) { const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${REG.dirty.size} ${REG.dirty.size===1?'student':'students'}`; } } });
+  const rn = e.target.dataset.regnote; if (rn) { REG.notes[rn] = e.target.value; REG.noteDirty.add(rn); const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; return; }
+  const ri = e.target.dataset.regin; if (ri) { REG.rows[ri][e.target.dataset.k] = num(e.target.value); const fresh = !REG.dirty.has(ri); REG.dirty.add(ri); if (fresh) { const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; } } });
 $('#main').addEventListener('change', async e => {
   if (e.target.id === 'fc') { setUi('c', e.target.value); render(); return; }
   if (e.target.id === 'fs') { setUi('st', e.target.value); render(); return; }
-  if (e.target.id === 'regClass' || e.target.id === 'regDate') { if (REG.dirty.size && !confirmLeave()) { render(); return; } if (e.target.id === 'regClass') setUi('regClass', e.target.value); else REG.date = e.target.value; REG.key = ''; render(); return; }
+  if (e.target.id === 'fbT') { setUi('fbT', e.target.value); render(); return; }
+  if (e.target.id === 'fbA') { setUi('fbA', e.target.value); render(); return; }
+  if (e.target.id === 'regClass' || e.target.id === 'regDate') { if (regCount() && !confirmLeave()) { render(); return; } if (e.target.id === 'regClass') setUi('regClass', e.target.value); else REG.date = e.target.value; REG.key = ''; render(); return; }
   if (e.target.dataset.regin && e.target.tagName === 'SELECT') { REG.rows[e.target.dataset.regin][e.target.dataset.k] = num(e.target.value); REG.dirty.add(e.target.dataset.regin); render(); return; }
   if (e.target.dataset.off != null) { const i = +e.target.dataset.off; const off = e.target.checked ? [...new Set([...D.off, i])] : D.off.filter(x => x !== i);
     await q(sb.from('academy_settings').update({ weekly_off: off.sort(), updated_at: new Date().toISOString() }).eq('id', 1), 'Saving'); D.off = off; toast('Saved'); return; }

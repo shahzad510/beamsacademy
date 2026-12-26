@@ -40,3 +40,5 @@ Find both with the **Connect** button at the top of the project, or in **Project
 Older copies of `manage-login` could leave a new student login pending. With the current
 `manage-login` deployed, open that student's **Edit** form, type the same username and a PIN,
 and press **Save**: the login gets linked. Or run `repair/link_student_login.sql`.
+
+- `migrations/0005_notes_feedback.sql`: teachers' daily notes for parents, and feedback messages (parent to teacher, private to the principal). Safe to run twice.
