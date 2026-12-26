@@ -237,6 +237,7 @@ const home = () => isS() ? 'me' : isPa() ? 'kids' : 'overview';
 const quranOn = () => C.QURAN === 'all' || (C.QURAN === 'staff' && (isP() || isT()));
 function visibleStudents(){ return D.students.filter(s => s.status !== 'left' || isP()); }
 function allowed(r){
+  if (r === 'credits') return quranOn();
   if (r.startsWith('q-')) return quranOn() && !!stu(r.slice(2));
   if (isS()) return r === 'me';
   if (r.startsWith('s-')) return !!stu(r.slice(2));
@@ -648,7 +649,8 @@ function render(){
   route = h; setUi('route', h);
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
   $('#nav').innerHTML = navHtml();
-  $('#main').innerHTML = h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : vOverview();
+  $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
+  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : vOverview();
   if (h.startsWith('q-')) mz.mount();
   const c = $('#chart'); ro.disconnect(); if (c) { ro.observe(c); drawChart(); }
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
