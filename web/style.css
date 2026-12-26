@@ -164,8 +164,8 @@ button:disabled{opacity:.5;cursor:default}
 .mzin{overflow-wrap:normal}.tar .mzin{padding-left:0}.tws{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 4px;line-height:1.75}
 .tw{display:inline-grid;justify-items:center;align-content:start}.tw small{font:400 14px/2.1 'Noto Nastaliq Urdu','Jameel Noori Nastaleeq',serif;color:var(--muted);max-width:9em;text-align:center;white-space:normal}
 .tar .ql{min-height:0}.tar .ql.sn{font-size:clamp(14px,4vw,26px)}
-.mzlist{display:grid;gap:6px;max-height:min(55vh,520px);overflow-y:auto}.mzlist button{display:flex;gap:10px;align-items:center;text-align:start;min-height:52px;height:auto;padding:4px 12px;width:100%;color:var(--ink)}
-.mzlist b{min-width:2em}.mzlist small{display:block;font-weight:400;color:var(--muted)}.mzlist i{margin-left:auto;font:400 22px/1.7 IndoPak}.mzlist .res{display:block;padding:8px 12px}.rt{display:block;font:400 22px/2 IndoPak;white-space:normal}
+.mzlist{display:grid;grid-auto-rows:max-content;gap:6px;max-height:min(55vh,520px);overflow-y:auto}.mzlist button{display:flex;gap:10px;align-items:center;text-align:start;min-height:52px;height:auto;padding:4px 12px;width:100%;color:var(--ink)}
+.mzlist b{min-width:2em}.mzlist small{display:block;font-weight:400;color:var(--muted)}.mzlist i{margin-left:auto;font:400 22px/1.7 IndoPak}.mzlist .res{display:block;padding:8px 12px}.rt{display:block;font:400 22px/2.3 IndoPak;white-space:normal;margin-top:4px}
 .mzrec{position:sticky;top:0;z-index:3;display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--green2);border-radius:10px;padding:6px 10px;margin-bottom:8px;font-size:14px}
 .mzrec button{margin-left:auto}
 .dot{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
