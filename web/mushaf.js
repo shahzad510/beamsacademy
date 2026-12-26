@@ -332,7 +332,7 @@ main.addEventListener('click', async e => {
 
 /* practice card on the student's page */
 function card(sid){
-  if (!hist[sid]) { loadHist(sid).then(rerender, () => { hist[sid] = []; }); return ''; }
+  if (!hist[sid]) { loadHist(sid).catch(() => { hist[sid] = []; }).then(rerender); return ''; }
   const by = {}; for (const m of Object.values(weak(sid))) (by[m.page] = by[m.page] || []).push(m);
   const top = Object.entries(by).sort((a, b) => b[1].length - a[1].length).slice(0, 6);
   return `<div class="card" style="margin-top:16px"><div class="bar" style="margin:0 0 8px"><h3 class="grow" style="margin:0">Quran practice</h3><button class="pri" data-go="q-${esc(sid)}">Open Quran</button></div>
