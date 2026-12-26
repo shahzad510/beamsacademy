@@ -19,6 +19,7 @@ PARA_STARTS = ["1:1","2:142","2:253","3:92","4:24","4:148","5:83","6:111","7:88"
 RUKU_END_NO_SIGN = ["3:171","7:206","16:50","25:60","53:62","96:19"]
 RUKUS = 558
 PAGES, LINES = 548, 16
+SHORT = {1: 7, 2: 7, 529: 15, 530: 15, 548: 10}   # library pages with fewer lines; 529 and 530 need checking against the print
 PRINT_OFFSET = 1   # the academy's print numbers Al-Fatihah as page 2
 
 def rows(db, table):
@@ -72,7 +73,7 @@ def main():
         ls = sorted(lines[p], key=lambda r: int(r["line_number"])); page = []
         nums = [int(r["line_number"]) for r in ls]
         if len(set(nums)) != len(nums) or max(nums) > LINES: bad.append(f"page {p}: line numbers {nums}")
-        if 2 < p < PAGES and nums != list(range(1, LINES + 1)): bad.append(f"page {p}: {len(nums)} lines, expected {LINES}")
+        if nums != list(range(1, SHORT.get(p, LINES) + 1)): bad.append(f"page {p}: {len(nums)} lines, expected {SHORT.get(p, LINES)}")
         for r in ls:
             k = r["line_type"]
             if k == "surah_name": headers.append(int(r["surah_number"])); page.append({"t": "s", "s": int(r["surah_number"])}); hdr.append((p, page[-1]))
