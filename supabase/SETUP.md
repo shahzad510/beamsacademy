@@ -8,7 +8,9 @@
 ## 2. Make the database
 1. In the left menu open **SQL Editor** and press **New query**.
 2. Paste all of `migrations/0001_init.sql` and press **Run**. It should say "Success. No rows returned".
-3. Press **New query** again, paste all of `migrations/0002_grants.sql` and press **Run**. This lets the app read and write the tables (new Supabase projects keep tables closed until you allow them).
+3. Press **New query** again, paste all of `migrations/0002_grants.sql` and press **Run**.
+4. Same again with `migrations/0003_sessions_streaks.sql` (tarjama, writing, attendance, holidays, streaks, star wall).
+5. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched. This lets the app read and write the tables (new Supabase projects keep tables closed until you allow them).
 
 ## 3. Add the kids' login function
 1. Left menu: **Edge Functions**, then **Deploy a new function**, then **Via editor**.
