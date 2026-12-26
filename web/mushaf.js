@@ -15,6 +15,7 @@ const pn = p => +p + (meta || store.get('zia-qmeta') || { offset: 1 }).offset; /
 let meta = null, hist = {}, S = null; // S: what is open now {sid, page, mode, zoom, hide, shown, rec}
 const files = {};
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
+const lastKey = () => 'zia-last-' + userId(), planKey = sid => 'zia-plan-' + userId() + '-' + sid;
 const qKey = () => 'zia-rq-' + userId(), dKey = sid => 'zia-rd-' + userId() + '-' + sid;
 
 /* ---------- Quran files: checked against their fingerprint before use ---------- */
@@ -93,7 +94,7 @@ addEventListener('online', flush);
 /* ---------- screens ---------- */
 function view(sid){
   const s = stu(sid); if (!s) return '<div class="empty">Student not found.</div>';
-  if (!S || S.sid !== sid) { S = { sid, page: 0, zoom: 1, hide: false, shown: new Set(), hit: new Set(), auto: null, tar: !!store.get('zia-tar'), rec: canMark() ? store.get(dKey(sid)) : null }; if (S.rec) S.page = S.rec.to; }
+  if (!S || S.sid !== sid) { S = { sid, page: 0, zoom: 1, hide: 0, shown: new Set(), peek: new Set(), hit: new Set(), auto: null, lis: null, tar: !!store.get('zia-tar'), rec: canMark() ? store.get(dKey(sid)) : null }; if (S.rec) S.page = S.rec.to; }
   return `<div class="mz" id="mz"><p class="muted" id="mzMsg">Opening the Quran…</p></div>`;
 }
 async function mount(){
@@ -102,7 +103,7 @@ async function mount(){
     await getMeta(); await getFont();
     await loadHist(me.sid).catch(() => { hist[me.sid] = hist[me.sid] || []; if ($('#mzMsg')) toast('Earlier marks could not be loaded.'); });
     if (S !== me || !$('#mz')) return;
-    if (!me.page) me.page = startPage(me.sid, 'sabaq');
+    if (!me.page) me.page = (store.get(lastKey()) || {})[me.sid] || startPage(me.sid, 'sabaq');
     await draw();
   } catch (e) { const m = $('#mz'); if (m && S === me) m.innerHTML = `<div class="empty">${esc(e.message)}<p><button data-m="retry">Try again</button></p></div>`; }
 }
@@ -117,14 +118,16 @@ async function draw(){
   const me = S, p = me.page, tarOn = !!(me.tar && meta.tarjama), many = me.auto ? [p, p + 1, p + 2].filter(x => x <= meta.pages) : [p];
   const loaded = await Promise.all(many.map(async x => [x, await getPage(x), tarOn ? await getTar(x) : null]));
   if (S !== me || me.page !== p || !$('#mz')) return;
+  store.set(lastKey(), { ...store.get(lastKey()), [me.sid]: p }); // open here next time
+  if (me.lis && !ayahsOf(loaded[0][1]).includes(me.lis.k)) { lisPause(); me.lis.k = ayahsOf(loaded[0][1])[0]; me.lis.n = 1; }
   const wasTop = me.auto && pageEl(p)?.getBoundingClientRect().top; // auto scroll: keep the text where it is on the screen
   const wk = weak(me.sid), rec = me.rec, teach = canMark(), first = esc((stu(me.sid).name || '').split(' ')[0]);
   const word = w => {
     const [k, t, end] = w; if (end) return `<span class="qe">${esc(t)}</span>`;
     const cur = rec && rec.marks[k], old = wk[k];
     const c = cur ? 'm-' + cur.kind : old ? `old o${old.left}` : '', hit = me.hit.has(k) ? ' hit' : '';
-    const hid = me.hide && !me.shown.has(k) ? ' hid' : '';
-    return `<span class="qw ${c}${hid}${hit}" data-w="${k}">${esc(t)}</span>`; };
+    const hid = hidden(me.hide, k, old) && !me.shown.has(k) ? ' hid' : '', now = me.lis && k.startsWith(me.lis.k + ':') ? ' now' : '';
+    return `<span class="qw ${c}${hid}${hit}${now}" data-w="${k}">${esc(t)}</span>`; };
   // ruku sign in the margin, as printed: ruku of the surah above, its ayahs inside, ruku of the para below
   const ruku = ([s, a, j]) => `<span class="rk" role="img" aria-label="Ruku ${s} of the surah, ${a} ayahs, ruku ${j} of the para"><i>${QD(s)}</i><b>ع<i>${QD(a)}</i></b><i>${QD(j)}</i></span>`;
   const BIS = '<span class="bis">بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِیْمِ</span>';
@@ -135,21 +138,23 @@ async function draw(){
     const out = []; let run = []; const end = () => { if (run.length) out.push(tiles(run, tar)); run = []; };
     for (const l of lines) l.t === 'a' ? run.push(...l.w) : (end(), out.push(line(l))); end(); return out.join(''); };
   const sheet = ([x, lines, tar]) => { const hs = +(lines.find(l => l.w)?.w[0][0].split(':')[0] || surahOf(x));
-    return `<div class="mzpage ${rec ? 'marking' : ''}${tar ? ' tar' : ''}" data-p="${x}" dir="rtl" lang="ar"><div class="mzhd"><span>${PARA_Q[paraOf(x) - 1]} <i>${QD(paraOf(x))}</i></span><b>${QD(pn(x))}</b><span>${SURAH_Q[hs - 1]} <i>${QD(hs)}</i></span></div><div class="mzin">${body(lines, tar)}</div></div>`; };
-  const cnt = k => rec ? Object.values(rec.marks).filter(m => k.includes(m.kind)).length : 0;
+    return `<div class="mzpage ${rec ? 'marking' + (pen === 'off' ? '' : ' pen p-' + pen) : ''}${tar ? ' tar' : ''}" data-p="${x}" dir="rtl" lang="ar"><div class="mzhd"><span>${PARA_Q[paraOf(x) - 1]} <i>${QD(paraOf(x))}</i></span><b>${QD(pn(x))}</b><span>${SURAH_Q[hs - 1]} <i>${QD(hs)}</i></span></div><div class="mzin">${body(lines, tar)}</div></div>`; };
+  const cnt = k => Object.values(rec.marks).filter(m => m.kind === k).length;
   const here = Object.values(wk).filter(m => m.page === p);
   const side = $('#mzPages') && pageEl(p) ? $('#mzPages').scrollLeft : 0; // a mark must not move a zoomed page
   $('#mz').innerHTML = `
   <div class="mzbar"><a href="#${esc(backTo(me.sid))}">← ${first}</a>
    <button data-m="goto">Go to</button><button data-m="find">Search</button>
    </div>
-  <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button><button class="sm" data-m="zoom" data-z="-1" aria-label="Make the page smaller">A−</button><button class="sm" data-m="zoom" data-z="1" aria-label="Make the page bigger">A+</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
-  ${rec ? `<div class="mzrec"><b>${SES[rec.session]}</b><span><i class="dot m-mistake"></i>${cnt(['mistake', 'tajweed'])} mistakes</span><span><i class="dot m-atkan"></i>${cnt(['atkan'])} stops</span><button class="sm pri" data-m="finish">Finish</button></div>` : ''}
+  <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button>${rec ? '' : `<button class="sm ${me.lis ? 'on' : ''}" data-m="listen">Listen</button>`}<button class="sm" data-m="zoom" data-z="-1" aria-label="Make the page smaller">A−</button><button class="sm" data-m="zoom" data-z="1" aria-label="Make the page bigger">A+</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
   <div id="mzPages">${loaded.map(sheet).join('')}</div>
-  ${me.auto ? `<div class="mzauto"><button data-m="pause" class="pri">${me.auto.on ? 'Pause' : 'Play'}</button><button data-m="slow" aria-label="Slower">−</button><span>${paceText(me.auto.lv)}</span><button data-m="fast" aria-label="Faster">+</button><button data-m="auto">Stop</button></div>` : `<div class="mznav"><button data-m="next" ${p >= meta.pages ? 'disabled' : ''}>← Next</button><b>Page ${pn(p)}</b><button data-m="prev" ${p <= 1 ? 'disabled' : ''}>Back →</button></div>`}
-  ${rec ? `<p class="note">Press and hold a word to mark a mistake, a stop or tajweed. <button class="link" data-m="cancel">Cancel this recitation</button></p>`
-   : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${Object.entries(SES).map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.</span></div>`
-   : `<div class="bar" style="margin-top:12px"><button data-m="hide" class="${me.hide ? 'on' : ''}">${me.hide ? 'Show all words' : 'Test myself: hide words'}</button>${me.hide ? '<span class="muted">Recite, then tap a word to check it.</span>' : ''}</div>`}
+  ${rec ? `<div class="mzdock"><div class="pens" role="group" aria-label="Pens">${Object.entries(PEN).map(([v, t]) => `<button class="m-${v}" data-m="pen" data-v="${v}" aria-pressed="${pen === v}">${PENCIL}<span>${t}</span><b>${cnt(v)}</b></button>`).join('')}</div>
+   <div class="penrow">${me.auto ? '' : `<button data-m="next" aria-label="Next page" ${p >= meta.pages ? 'disabled' : ''}>←</button>`}<button data-m="undo" ${rec.undo?.length ? '' : 'disabled'}>Undo</button><button class="pri" data-m="finish">Finish ${SES[rec.session]}</button>${me.auto ? '' : `<button data-m="prev" aria-label="Page before" ${p <= 1 ? 'disabled' : ''}>→</button>`}</div>${me.auto ? autoBar(me) : ''}</div>`
+   : me.auto ? autoBar(me) : `${me.lis ? lisBar(me.lis) : ''}<div class="mznav"><button data-m="next" ${p >= meta.pages ? 'disabled' : ''}>← Next</button><b>Page ${pn(p)}</b><button data-m="prev" ${p <= 1 ? 'disabled' : ''}>Back →</button></div>`}
+  ${rec ? `<p class="note">Touch a word to mark it with the chosen pen, or slide along a line to mark several words. Touch a mark again to remove it. Press and hold a word to add a note. To scroll, move up or down as usual. To put the pen down, tap it. <button class="link" data-m="cancel">Cancel this recitation</button></p>`
+   : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${Object.entries(SES).map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.</span>${lastPages(me.sid, p)}</div>`
+   : `<div class="card mzstart"><b>Test myself: hide</b><div class="chips">${HIDE.map((t, i) => `<button class="chip ${me.hide === i ? 'on' : ''}" data-m="hide" data-v="${i}" aria-pressed="${me.hide === i}">${t}</button>`).join('')}</div>
+    <span class="muted" id="mzPeek">${peekText()}</span>${plan(me.sid).some(x => x.page === p) ? `<button data-m="done" data-p="${p}" class="${planDone(me.sid).includes(p) ? 'on' : ''}">${planDone(me.sid).includes(p) ? '✓ Revised today' : 'I have revised this page'}</button>` : ''}</div>`}
   ${waiting() ? `<div class="card" style="margin-top:12px;border-color:var(--gold)"><b>${waiting()} recitation${waiting() > 1 ? 's' : ''} waiting to be sent.</b> <button class="sm" data-m="flush">Send now</button></div>` : ''}
   ${!rec && here.length ? `<p class="note">Highlighted words had mistakes before. They fade with each clean recitation and clear after ${CLEAN}.${teach ? ' Press and hold one to change or remove it.' : ''}</p>` : ''}
   ${teach && !rec && (hist[me.sid] || []).length ? `<details class="card" style="margin-top:12px"><summary>Recent recitations</summary>${hist[me.sid].slice(0, 8).map(r => `<div class="award"><div class="grow"><b>${SES[r.session]}</b>, ${r.from_page === r.to_page ? 'page ' + pn(r.from_page) : `pages ${pn(r.from_page)} to ${pn(r.to_page)}`}<br><span class="muted">${esc(r.lesson_date)}: ${r.mistakes} mistakes, ${r.atkan} stops</span></div><button class="sm dang" data-m="del" data-id="${esc(r.id)}">Remove</button></div>`).join('')}</details>` : ''}`;
@@ -186,9 +191,89 @@ addEventListener('resize', () => { if ($('#mzPages')) { fit(); zoomButtons(); } 
 
 const keep = () => { if (!store.set(dKey(S.sid), S.rec)) toast('This phone is out of storage. Press Finish soon so marks are not lost.'); };
 const heard = p => { if (S.rec) { S.rec.from = Math.min(S.rec.from, p); S.rec.to = Math.max(S.rec.to, p); keep(); } };
-function go(p, hit){ p = Math.max(1, Math.min(meta.pages, p)); if (p === S.page && !hit) return; const was = S.page; S.page = p; S.shown.clear(); S.hit = hit || new Set(); heard(p);
+function go(p, hit){ p = Math.max(1, Math.min(meta.pages, p)); if (p === S.page && !hit) return; const was = S.page; S.page = p; S.shown.clear(); S.peek.clear(); S.hit = hit || new Set(); heard(p);
   draw().catch(e => { S.page = was; toast(e.message); }); }
-function mark(k, kind, note, p){ if (kind) heard(p); if (kind) S.rec.marks[k] = { kind, page: S.rec.marks[k]?.page || p, note: note || '' }; else delete S.rec.marks[k]; keep(); draw(); }
+/* one touch, one slide or one choice in the menu is one step for Undo */
+function mark(keys, kind, p, note){
+  const r = S.rec, m = r.marks; r.undo = [...(r.undo || []), keys.map(k => [k, m[k] || null])].slice(-50);
+  for (const k of keys) { if (kind) m[k] = { kind, page: m[k]?.page || p, note: note ?? m[k]?.note ?? '' }; else delete m[k]; }
+  if (kind) heard(p); keep(); navigator.vibrate?.(12); draw();
+}
+function undo(){
+  const r = S.rec, step = r.undo?.pop(); if (!step) return; let at = 0;
+  for (const [k, old] of step) { at = (old || r.marks[k])?.page || at; if (old) r.marks[k] = old; else delete r.marks[k]; }
+  keep(); if (at && !pageEl(at)) { toast('Undone on page ' + pn(at)); } draw();
+}
+
+/* ---------- pens: like marking a printed Quran, a touch marks a word and a slide marks along the line ---------- */
+const PEN = { mistake: 'Mistake', atkan: 'Stop', tajweed: 'Tajweed' };
+const PENCIL = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 21l1.2-5L16.5 3.700a2 2 0 0 1 2.800 0l1 1a2 2 0 0 1 0 2.800L8 19.800z"/></svg>';
+let pen = store.get('zia-pen') || 'mistake', ink = null, moved = 0, last = { k: '', t: 0 };
+addEventListener('scroll', () => { moved = Date.now(); }, { capture: true, passive: true });
+const penDown = () => !!S?.rec && pen !== 'off', wordPage = w => +w.closest('.mzpage').dataset.p;
+const inkOff = () => { document.querySelectorAll('.qw.ink').forEach(x => x.classList.remove('ink')); ink = null; };
+function inkStart(e){
+  if (ink || !e.isPrimary) { inkOff(); return; } // a second finger means zoom or scroll, not writing
+  const w = penDown() && !e.button && e.target.closest('.qw'); if (w) ink = { id: e.pointerId, line: w.closest('.ql, .tws'), w, x: e.clientX, y: e.clientY, on: false };
+}
+function inkMove(e){
+  if (!ink || e.pointerId !== ink.id) return; const dx = Math.abs(e.clientX - ink.x), dy = Math.abs(e.clientY - ink.y);
+  if (!ink.on) { if (dx < 14 || dx < 1.5 * dy) return; ink.on = true; clearTimeout(hold); try { main.setPointerCapture(ink.id); } catch (x) { /* the slide still works */ } }
+  // only words of the line where the slide began, so a finger that drifts up or down marks nothing extra
+  const a = Math.min(ink.x, e.clientX), b = Math.max(ink.x, e.clientX), row = ink.w.getBoundingClientRect();
+  for (const q of ink.line.querySelectorAll('.qw')) { const r = q.getBoundingClientRect(), same = Math.abs(r.top - row.top) < row.height / 2;
+    q.classList.toggle('ink', q === ink.w || (same && Math.min(b, r.right) - Math.max(a, r.left) > r.width * .35)); }
+}
+function inkEnd(e){
+  if (!ink || e.pointerId !== ink.id) return; const { on, w } = ink, keys = [...new Set([...document.querySelectorAll('.qw.ink')].map(x => x.dataset.w))]; inkOff();
+  if (on && penDown()) { held = true; mark(keys, pen, wordPage(w)); }
+}
+function inkTap(w){
+  const k = w.dataset.w, now = Date.now(); if (!S.auto && now - moved < 200) return; // the touch that stops a moving page is not a mark
+  if (last.k === k && now - last.t < 600) return; last = { k, t: now }; // a double touch must not take the mark off again
+  mark([k], S.rec.marks[k]?.kind === pen ? null : pen, wordPage(w));
+}
+/* where this student stopped last time, for each kind of lesson */
+function lastPages(sid, p){
+  const at = Object.keys(SES).map(v => [v, (hist[sid] || []).find(r => r.session === v)?.to_page]).filter(x => x[1] && x[1] !== p);
+  return at.length ? `<div class="chips" style="flex-basis:100%">${at.map(([v, n]) => `<button class="chip" data-m="page" data-p="${n}">Last ${v}: page ${pn(n)}</button>`).join('')}</div>` : '';
+}
+
+/* ---------- hiding words step by step ---------- */
+const HIDE = ['Nothing', 'A few', 'Half', 'All but first', 'All'];
+/* weak words are hidden first. The same words stay hidden each time, and the first word of an ayah stays until the last step */
+function hidden(lv, k, isWeak){
+  if (!lv || lv === 4 || isWeak) return !!lv; const [s, a, w] = k.split(':').map(Number); if (w === 1) return false;
+  return lv === 3 || (s * 7 + a * 5 + w * 3 + (w >> 2)) % 4 < lv;
+}
+const peekText = () => !S.hide ? '' : S.peek.size ? `Looked at ${S.peek.size} word${S.peek.size > 1 ? 's' : ''}. Try again until it is none.` : 'Recite, then tap a word to check it.';
+
+/* ---------- listening and repeating ---------- */
+/* Recitation is streamed from alquran.cloud, which allows it for personal and educational use. Ayahs are numbered 1 to 6236. */
+const AYAHS = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
+const audioUrl = k => { const [s, a] = k.split(':').map(Number); return `https://cdn.islamic.network/quran/audio/128/ar.husary/${AYAHS.slice(0, s - 1).reduce((x, y) => x + y, 0) + a}.mp3`; };
+const ayahsOf = lines => [...new Set(lines.flatMap(l => l.w || []).map(w => w[0].split(':').slice(0, 2).join(':')))];
+const onPage = () => [...new Set([...pageEl(S.page).querySelectorAll('.qw')].map(x => x.dataset.w.split(':').slice(0, 2).join(':')))];
+const lisSet = () => ({ rep: 3, then: 'page', gap: false, ...store.get('zia-lis') });
+const au = new Audio(); let gap = null;
+const lisName = l => { const [s, a] = l.k.split(':').map(Number); return `${SURAH[s - 1]}, ${s > 1 ? 'ayah ' + a : a === 1 ? 'Bismillah' : 'ayah ' + (a - 1)}<small>${l.on ? `${l.n} of ${lisSet().rep}${gap ? ', your turn' : ''}` : 'Tap any ayah'}</small>`; };
+const pick = (k, v, list) => `<select data-l="${k}">${list.map(([x, t]) => `<option value="${x}" ${String(x) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+function lisBar(l){ const o = lisSet(); return `<div class="mzdock lis"><div class="penrow"><button data-m="lnext" aria-label="Next ayah">←</button><button class="pri" data-m="lplay">${l.on ? 'Pause' : 'Play'}</button><button data-m="lprev" aria-label="Ayah before">→</button><span class="grow" id="lisN">${lisName(l)}</span><button data-m="listen" aria-label="Close listening">✕</button></div>
+  <div class="penrow"><label>Each ayah ${pick('rep', o.rep, [1, 3, 5, 10, 20].map(n => [n, n === 1 ? 'once' : n + ' times']))}</label><label>then ${pick('then', o.then, [['page', 'next ayah'], ['stop', 'stop'], ['loop', 'repeat page']])}</label><label class="ck"><input type="checkbox" data-l="gap" ${o.gap ? 'checked' : ''}>Pause for me to repeat</label></div></div>`; }
+function lisShow(){ const l = S?.lis; if (!l || !$('#lisN')) return; $('#lisN').innerHTML = lisName(l); main.querySelector('[data-m="lplay"]').textContent = l.on ? 'Pause' : 'Play';
+  main.querySelectorAll('.qw').forEach(x => x.classList.toggle('now', x.dataset.w.startsWith(l.k + ':'))); }
+function lisPause(){ clearTimeout(gap); gap = null; au.pause(); if (S?.lis) S.lis.on = false; }
+function lisSound(){ au.play().catch(e => { if (e.name === 'AbortError') return; lisPause(); lisShow(); toast('The recitation could not be played. Check your internet.'); }); }
+function lisPlay(k){ const l = S.lis; clearTimeout(gap); gap = null; Object.assign(l, { k, n: 1, on: true }); const u = audioUrl(k); if (au.src !== u) au.src = u; else au.currentTime = 0; lisSound(); lisShow();
+  const w = main.querySelector('.qw.now'), r = w?.getBoundingClientRect(); if (r && (r.top < 60 || r.bottom > innerHeight - 170)) w.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+au.addEventListener('ended', () => {
+  const l = S?.lis, o = lisSet(); if (!l?.on) return;
+  const step = () => { gap = null; if (S?.lis !== l || !l.on) return; const all = onPage(), i = all.indexOf(l.k);
+    if (l.n < o.rep) { l.n++; au.currentTime = 0; lisSound(); lisShow(); } else if (o.then !== 'stop' && all[i + 1]) lisPlay(all[i + 1]); else if (o.then === 'loop') lisPlay(all[0]); else { l.on = false; lisShow(); } };
+  if (!o.gap) return step(); gap = setTimeout(step, Math.max(1500, au.duration * 1200)); lisShow();
+});
+function lisClose(){ lisPause(); if (S) S.lis = null; }
+addEventListener('hashchange', () => { if (S?.lis && location.hash !== '#q-' + S.sid) lisClose(); });
 /* press and hold: choose mistake, stop or tajweed. Works on this recitation, or on an earlier mark */
 function markMenu(k){
   const old = !S.rec && weak(S.sid)[k]; if (!S.rec && !old) return;
@@ -199,7 +284,7 @@ function markMenu(k){
    <div class="acts">${c.kind ? '<button type="button" class="dang" data-k="" style="margin-right:auto">Remove mark</button>' : ''}<button type="button" id="mkX">Close</button></div></form>`;
   const f = dlg.querySelector('form'); f.onsubmit = e => e.preventDefault(); $('#mkX').onclick = () => dlg.close();
   f.onclick = async e => { const b = e.target.closest('[data-k]'); if (!b) return; const kind = b.dataset.k || null, note = f.note.value.trim();
-    if (!old) { dlg.close(); mark(k, kind, note, p); return; }
+    if (!old) { dlg.close(); mark([k], kind, p, note); return; }
     f.querySelectorAll('button').forEach(x => x.disabled = true);
     const { error } = await sb.rpc('change_mark', { rid: old.recitation_id, s: old.surah, a: old.ayah, w: old.word, new_kind: kind, new_note: note });
     if (error) { $('#ferr').textContent = 'Not changed: ' + error.message; f.querySelectorAll('button').forEach(x => x.disabled = false); return; }
@@ -231,8 +316,9 @@ addEventListener('pointerdown', e => { touching = !!e.target.closest?.('.mzpage'
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { touching = false; });
 const awake = async () => { try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may dim */ } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S?.auto) awake(); });
+const autoBar = me => `<div class="mzauto"><button data-m="pause" class="pri">${me.auto.on ? 'Pause' : 'Play'}</button><button data-m="slow" aria-label="Slower">−</button><span>${paceText(me.auto.lv)}</span><button data-m="fast" aria-label="Faster">+</button><button data-m="auto" aria-label="Close auto scroll">✕</button></div>`;
 function startAuto(){
-  const me = S; me.auto = { on: true, lv: store.get('zia-pace') ?? 5 }; awake();
+  lisClose(); const me = S; me.auto = { on: true, lv: store.get('zia-pace') ?? 5 }; awake();
   let last = 0, part = 0, busy = false;
   const stop = msg => { if (S === me) stopAuto(); if (msg) toast(msg); };
   const tick = t => {
@@ -318,16 +404,19 @@ function findDialog(){
 
 /* ---------- taps ---------- */
 const main = $('#main'); let hold = null, held = false, hx = 0, hy = 0, sx = null, sy = 0;
-main.addEventListener('pointerdown', e => { const w = e.target.closest('.qw'); held = false; clearTimeout(hold); if (w && canMark()) { hx = e.clientX; hy = e.clientY; hold = setTimeout(() => { held = true; markMenu(w.dataset.w); }, 500); } });
-main.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - hx, e.clientY - hy) > 10) clearTimeout(hold); });
+main.addEventListener('pointerdown', e => { const w = e.target.closest('.qw'); held = false; clearTimeout(hold); inkStart(e); if (w && canMark()) { hx = e.clientX; hy = e.clientY; hold = setTimeout(() => { held = true; inkOff(); markMenu(w.dataset.w); }, 500); } });
+main.addEventListener('pointermove', e => { inkMove(e); if (Math.hypot(e.clientX - hx, e.clientY - hy) > 10) clearTimeout(hold); });
+main.addEventListener('pointerup', inkEnd); main.addEventListener('pointercancel', inkOff);
 for (const t of ['pointerup', 'pointercancel', 'pointerleave']) main.addEventListener(t, () => clearTimeout(hold));
 main.addEventListener('contextmenu', e => { if (e.target.closest('.mzpage')) e.preventDefault(); });
-main.addEventListener('touchstart', e => { sx = e.target.closest('.mzpage') && e.touches.length === 1 && S?.zoom === 1 && !S.auto ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
+main.addEventListener('touchstart', e => { sx = e.target.closest('.mzpage') && e.touches.length === 1 && S?.zoom === 1 && !S.auto && !penDown() ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
 main.addEventListener('touchend', e => { if (sx == null || held) return; const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(S.page + (dx > 0 ? 1 : -1)); }, { passive: true });
 main.addEventListener('click', async e => {
   const w = e.target.closest('.qw');
   if (w) { if (held) { held = false; return; } const k = w.dataset.w;
-    if (S.rec) toast('Press and hold a word to mark it'); else if (S.hide) { S.shown.has(k) ? S.shown.delete(k) : S.shown.add(k); main.querySelectorAll(`.qw[data-w="${k}"]`).forEach(x => x.classList.toggle('hid')); }
+    if (S.rec) { if (penDown()) inkTap(w); else toast('Choose a pen, or press and hold the word'); }
+    else if (S.hide && (S.shown.has(k) || w.classList.contains('hid'))) { S.shown.has(k) ? S.shown.delete(k) : (S.shown.add(k), S.peek.add(k)); $('#mzPeek').textContent = peekText(); main.querySelectorAll(`.qw[data-w="${k}"]`).forEach(x => x.classList.toggle('hid')); }
+    else if (S.lis) lisPlay(k.split(':').slice(0, 2).join(':'));
     else { const o = weak(S.sid)[k]; if (o) toast(`${KIND[o.kind]}, marked ${o.n} time${o.n > 1 ? 's' : ''}. ${o.left} clean recitation${o.left > 1 ? 's' : ''} to clear.${o.note ? ' Note: ' + o.note : ''}`); } return; }
   const b = e.target.closest('[data-m]'); if (!b) return; const a = b.dataset.m;
   if (a === 'next') go(S.page + 1); if (a === 'prev') go(S.page - 1);
@@ -337,28 +426,51 @@ main.addEventListener('click', async e => {
   if (a === 'auto') { S.auto ? stopAuto() : startAuto(); }
   if (S.auto && a === 'pause') { S.auto.on = !S.auto.on; b.textContent = S.auto.on ? 'Pause' : 'Play'; }
   if (S.auto && (a === 'slow' || a === 'fast')) { S.auto.lv = Math.max(0, Math.min(PACE.length - 1, S.auto.lv + (a === 'fast' ? 1 : -1))); store.set('zia-pace', S.auto.lv); main.querySelector('.mzauto span').textContent = paceText(S.auto.lv); }
-  if (a === 'hide') { S.hide = !S.hide; S.shown.clear(); draw(); }
+  if (a === 'hide') { S.hide = +b.dataset.v; S.shown.clear(); S.peek.clear(); draw(); }
+  if (a === 'pen') { pen = pen === b.dataset.v ? 'off' : b.dataset.v; store.set('zia-pen', pen); if (pen === 'off') toast('Pen down. You can swipe to turn pages.'); draw(); }
+  if (a === 'undo') undo(); if (a === 'page') jump(+b.dataset.p);
+  if (a === 'done') { planTick(S.sid, +b.dataset.p); draw(); }
+  if (a === 'listen') { if (S.lis) lisClose(); else { S.auto = null; S.lis = { k: onPage()[0], n: 1, on: false }; } draw(); }
+  if (S.lis && a === 'lplay') { if (S.lis.on) { lisPause(); lisShow(); } else if (au.src === audioUrl(S.lis.k) && au.currentTime && !au.ended) { S.lis.on = true; lisSound(); lisShow(); } else lisPlay(S.lis.k); }
+  if (S.lis && (a === 'lnext' || a === 'lprev')) { const all = onPage(), k = all[all.indexOf(S.lis.k) + (a === 'lnext' ? 1 : -1)]; if (k) lisPlay(k); }
   if (a === 'retry') rerender(); if (a === 'finish') finishDialog(); if (a === 'flush') { await flush(); if ($('#mz')) mount(); }
-  if (a === 'start') { S.rec = { id: crypto.randomUUID(), session: b.dataset.v, date: today(), at: new Date().toISOString(), from: S.page, to: S.page, marks: {} }; keep(); draw(); }
+  if (a === 'start') { lisClose(); S.rec = { id: crypto.randomUUID(), session: b.dataset.v, date: today(), at: new Date().toISOString(), from: S.page, to: S.page, marks: {} }; keep(); draw(); if (pen !== 'off') toast('Touch a word to mark it, or slide along a line'); }
   if (a === 'cancel') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to throw away these marks'; return; } S.rec = null; store.set(dKey(S.sid), null); draw(); }
   if (a === 'del') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again'; return; } const sid = S.sid, { error } = await sb.rpc('delete_recitation', { rid: b.dataset.id }); if (error) { toast('Could not remove: ' + error.message); return; } delete hist[sid]; await afterSave([sid]); mount(); }
 });
+main.addEventListener('change', e => { const k = e.target.dataset.l; if (k) store.set('zia-lis', { ...lisSet(), [k]: k === 'gap' ? e.target.checked : k === 'rep' ? +e.target.value : e.target.value }); lisShow(); });
+
+/* ---------- today's revision: the latest sabaq, the pages with most weak words, and pages not heard for longest ---------- */
+function plan(sid){
+  const h = hist[sid] || [], by = {}, seen = {}, out = [];
+  for (const m of Object.values(weak(sid))) by[m.page] = (by[m.page] || 0) + 1;
+  for (const r of h) for (let p = r.from_page; p <= r.to_page; p++) seen[p] ??= r.lesson_date;
+  const why = p => by[p] ? `${by[p]} word${by[p] > 1 ? 's' : ''} to fix` : '', add = (p, t) => { if (!out.some(x => x.page === +p)) out.push({ page: +p, why: [t, why(p)].filter(Boolean).join(', ') }); };
+  const sabaq = h.find(r => r.session === 'sabaq'); if (sabaq) add(sabaq.to_page, 'Latest sabaq');
+  Object.keys(by).sort((a, b) => by[b] - by[a]).slice(0, 3).forEach(p => add(p, ''));
+  const days = p => Math.round((Date.parse(today()) - Date.parse(seen[p])) / 864e5);
+  Object.keys(seen).filter(p => days(p) >= 3 && !out.some(x => x.page === +p)).sort((a, b) => days(b) - days(a)).slice(0, 2).forEach(p => add(p, `Not heard for ${days(p)} days`));
+  return out;
+}
+const planDone = sid => { const x = store.get(planKey(sid)); return x && x.d === today() ? x.done : []; }; // kept on this phone, new each day
+const planTick = (sid, p) => { const d = planDone(sid); store.set(planKey(sid), { d: today(), done: d.includes(p) ? d.filter(x => x !== p) : [...d, p] }); };
 
 /* practice card on the student's page */
 function card(sid){
   if (!hist[sid]) { loadHist(sid).catch(() => { hist[sid] = []; }).then(rerender); return ''; }
-  const by = {}; for (const m of Object.values(weak(sid))) (by[m.page] = by[m.page] || []).push(m);
-  const top = Object.entries(by).sort((a, b) => b[1].length - a[1].length).slice(0, 6);
+  const todo = plan(sid), done = planDone(sid), left = todo.filter(x => !done.includes(x.page)).length;
   return `<div class="card" style="margin-top:16px"><div class="bar" style="margin:0 0 8px"><h3 class="grow" style="margin:0">Quran practice</h3><button class="pri" data-go="q-${esc(sid)}">Open Quran</button></div>
-   ${top.length ? `<p class="muted" style="margin:0 0 8px">Pages to practise first:</p><div class="chips">${top.map(([p, m]) => `<button class="chip" data-mpage="${p}" data-sid="${esc(sid)}">Page ${pn(p)}: ${m.length} word${m.length > 1 ? 's' : ''}</button>`).join('')}</div>` : '<p class="muted" style="margin:0">No weak words right now.</p>'}</div>`;
+   ${todo.length ? `<p class="muted" style="margin:0 0 4px">${left ? `Today's revision: ${left} page${left > 1 ? 's' : ''} left` : "Today's revision is complete. Ma sha Allah!"}</p>${todo.map(x => { const d = done.includes(x.page); return `<div class="award"><div class="grow"><b>Page ${pn(x.page)}</b><br><span class="muted">${x.why}</span></div>${canMark() ? '' : `<button class="sm ${d ? 'on' : ''}" data-mdone="${x.page}" data-sid="${esc(sid)}" aria-pressed="${d}">${d ? '✓ Done' : 'Done'}</button>`}<button class="sm" data-mpage="${x.page}" data-sid="${esc(sid)}">Open</button></div>`; }).join('')}` : '<p class="muted" style="margin:0">The daily revision plan appears here after the first recitation is marked.</p>'}</div>`;
 }
+main.addEventListener('click', e => { const b = e.target.closest('[data-mdone]'); if (b) { planTick(b.dataset.sid, +b.dataset.mdone); rerender(); } });
 main.addEventListener('click', e => { const b = e.target.closest('[data-mpage]'); if (!b) return; const sid = b.dataset.sid; if (!S || S.sid !== sid) view(sid); if (!S.rec) S.page = +b.dataset.mpage; location.hash = 'q-' + sid; });
 
 const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 const credits = () => `<div class="bar"><h2 class="grow">Credits</h2></div><div class="card"><h3>16-line Quran</h3>
   <p>Text and font: ${link('https://qul.tarteel.ai/resources/quran-script/indopak-nastaleeq-script-word-by-word', 'Indopak Nastaleeq')} by Ayman Siddiqui and R. Siddiqua.</p>
   <p>16-line page layout: ${link('https://qul.tarteel.ai/resources/mushaf-layout/indopak-16-lines-layout-taj-company', 'Quranic Universal Library (Tarteel)')}, ${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}, converted to this app's file format.</p>
+  <p>Recitation: Sheikh Mahmoud Khalil al-Husary, streamed from ${link('https://alquran.cloud', 'alquran.cloud')} by Islamic Network.</p>
   ${meta?.tarjama ? `<p>Word-by-word tarjama: ${meta.tarjama.link ? link(esc(meta.tarjama.link), esc(meta.tarjama.name)) : esc(meta.tarjama.name)}.</p>` : ''}</div>`;
 
-return { view, mount, card, credits, flush, reset: () => { S = null; hist = {}; } };
+return { view, mount, card, credits, flush, reset: () => { lisClose(); S = null; hist = {}; } };
 };
