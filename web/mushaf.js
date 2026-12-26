@@ -6,8 +6,10 @@ const KIND = { mistake: 'Mistake', atkan: 'Stop (atkan)', tajweed: 'Tajweed' };
 const SES = { sabaq: 'Sabaq', sabqi: 'Sabqi', manzil: 'Manzil' };
 const CLEAN = 3; // a marked word clears after this many clean recitations
 const SURAH = 'Al-Fatihah,Al-Baqarah,Aal-Imran,An-Nisa,Al-Maidah,Al-Anam,Al-Araf,Al-Anfal,At-Tawbah,Yunus,Hud,Yusuf,Ar-Rad,Ibrahim,Al-Hijr,An-Nahl,Al-Isra,Al-Kahf,Maryam,Ta-Ha,Al-Anbiya,Al-Hajj,Al-Muminun,An-Nur,Al-Furqan,Ash-Shuara,An-Naml,Al-Qasas,Al-Ankabut,Ar-Rum,Luqman,As-Sajdah,Al-Ahzab,Saba,Fatir,Ya-Sin,As-Saffat,Sad,Az-Zumar,Ghafir,Fussilat,Ash-Shura,Az-Zukhruf,Ad-Dukhan,Al-Jathiyah,Al-Ahqaf,Muhammad,Al-Fath,Al-Hujurat,Qaf,Adh-Dhariyat,At-Tur,An-Najm,Al-Qamar,Ar-Rahman,Al-Waqiah,Al-Hadid,Al-Mujadila,Al-Hashr,Al-Mumtahanah,As-Saff,Al-Jumuah,Al-Munafiqun,At-Taghabun,At-Talaq,At-Tahrim,Al-Mulk,Al-Qalam,Al-Haqqah,Al-Maarij,Nuh,Al-Jinn,Al-Muzzammil,Al-Muddaththir,Al-Qiyamah,Al-Insan,Al-Mursalat,An-Naba,An-Naziat,Abasa,At-Takwir,Al-Infitar,Al-Mutaffifin,Al-Inshiqaq,Al-Buruj,At-Tariq,Al-Ala,Al-Ghashiyah,Al-Fajr,Al-Balad,Ash-Shams,Al-Layl,Ad-Duha,Ash-Sharh,At-Tin,Al-Alaq,Al-Qadr,Al-Bayyinah,Az-Zalzalah,Al-Adiyat,Al-Qariah,At-Takathur,Al-Asr,Al-Humazah,Al-Fil,Quraysh,Al-Maun,Al-Kawthar,Al-Kafirun,An-Nasr,Al-Masad,Al-Ikhlas,Al-Falaq,An-Nas'.split(',');
-const SURAH_AR = 'الفاتحة,البقرة,آل عمران,النساء,المائدة,الأنعام,الأعراف,الأنفال,التوبة,يونس,هود,يوسف,الرعد,ابراهيم,الحجر,النحل,الإسراء,الكهف,مريم,طه,الأنبياء,الحج,المؤمنون,النور,الفرقان,الشعراء,النمل,القصص,العنكبوت,الروم,لقمان,السجدة,الأحزاب,سبإ,فاطر,يس,الصافات,ص,الزمر,غافر,فصلت,الشورى,الزخرف,الدخان,الجاثية,الأحقاف,محمد,الفتح,الحجرات,ق,الذاريات,الطور,النجم,القمر,الرحمن,الواقعة,الحديد,المجادلة,الحشر,الممتحنة,الصف,الجمعة,المنافقون,التغابن,الطلاق,التحريم,الملك,القلم,الحاقة,المعارج,نوح,الجن,المزمل,المدثر,القيامة,الانسان,المرسلات,النبإ,النازعات,عبس,التكوير,الإنفطار,المطففين,الإنشقاق,البروج,الطارق,الأعلى,الغاشية,الفجر,البلد,الشمس,الليل,الضحى,الشرح,التين,العلق,القدر,البينة,الزلزلة,العاديات,القارعة,التكاثر,العصر,الهمزة,الفيل,قريش,الماعون,الكوثر,الكافرون,النصر,المسد,الإخلاص,الفلق,الناس'.split(',');
-const ARD = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+// Headings in the Quran's own script and spelling. Shown with the Quran font.
+const SURAH_Q = 'الْفَاتِحَةِ|الْبَقَرَةِ|اٰلِ عِمْرٰنَ|النِّسَآءِ|الْمَآىِٕدَةِ|الْاَنْعَامِ|الْاَعْرَافِ|الْاَنْفَالِ|التَّوْبَةِ|یُوْنُسَ|هُوْدٍ|یُوْسُفَ|الرَّعْدِ|اِبْرٰهِیْمَ|الْحِجْرِ|النَّحْلِ|بَنِیْۤ اِسْرَآءِیْلَ|الْكَهْفِ|مَرْیَمَ|طٰهٰ|الْاَنْۢبِیَآءِ|الْحَجِّ|الْمُؤْمِنُوْنَ|النُّوْرِ|الْفُرْقَانِ|الشُّعَرَآءِ|النَّمْلِ|الْقَصَصِ|الْعَنْكَبُوْتِ|الرُّوْمِ|لُقْمٰنَ|السَّجْدَةِ|الْاَحْزَابِ|سَبَاٍ|فَاطِرٍ|یٰسٓ|الصّٰٓفّٰتِ|صٓ|الزُّمَرِ|الْمُؤْمِنِ|حٰمٓ السَّجْدَةِ|الشُّوْرٰی|الزُّخْرُفِ|الدُّخَانِ|الْجَاثِیَةِ|الْاَحْقَافِ|مُحَمَّدٍ|الْفَتْحِ|الْحُجُرٰتِ|قٓ|الذّٰرِیٰتِ|الطُّوْرِ|النَّجْمِ|الْقَمَرِ|الرَّحْمٰنِ|الْوَاقِعَةِ|الْحَدِیْدِ|الْمُجَادَلَةِ|الْحَشْرِ|الْمُمْتَحِنَةِ|الصَّفِّ|الْجُمُعَةِ|الْمُنٰفِقُوْنَ|التَّغَابُنِ|الطَّلَاقِ|التَّحْرِیْمِ|الْمُلْكِ|الْقَلَمِ|الْحَآقَّةِ|الْمَعَارِجِ|نُوْحٍ|الْجِنِّ|الْمُزَّمِّلِ|الْمُدَّثِّرِ|الْقِیٰمَةِ|الدَّهْرِ|الْمُرْسَلٰتِ|النَّبَاِ|النّٰزِعٰتِ|عَبَسَ|التَّكْوِیْرِ|الْاِنْفِطَارِ|الْمُطَفِّفِیْنَ|الْاِنْشِقَاقِ|الْبُرُوْجِ|الطَّارِقِ|الْاَعْلٰی|الْغَاشِیَةِ|الْفَجْرِ|الْبَلَدِ|الشَّمْسِ|الَّیْلِ|الضُّحٰی|اَلَمْ نَشْرَحْ|التِّیْنِ|الْعَلَقِ|الْقَدْرِ|الْبَیِّنَةِ|الزِّلْزَالِ|الْعٰدِیٰتِ|الْقَارِعَةِ|التَّكَاثُرِ|الْعَصْرِ|الْهُمَزَةِ|الْفِیْلِ|قُرَیْشٍ|الْمَاعُوْنِ|الْكَوْثَرِ|الْكٰفِرُوْنَ|النَّصْرِ|اللَّهَبِ|الْاِخْلَاصِ|الْفَلَقِ|النَّاسِ'.split('|');
+const PARA_Q = 'الٓمّٓ|سَیَقُوْلُ|تِلْكَ الرُّسُلُ|لَنْ تَنَالُوا|وَالْمُحْصَنٰتُ|لَا یُحِبُّ اللّٰهُ|وَاِذَا سَمِعُوْا|وَلَوْ اَنَّنَا|قَالَ الْمَلَاُ|وَاعْلَمُوْۤا|یَعْتَذِرُوْنَ|وَمَا مِنْ دَآبَّةٍ|وَمَاۤ اُبَرِّئُ|رُبَمَا|سُبْحٰنَ الَّذِیْۤ|قَالَ اَلَمْ|اِقْتَرَبَ لِلنَّاسِ|قَدْ اَفْلَحَ|وَقَالَ الَّذِیْنَ|اَمَّنْ خَلَقَ|اُتْلُ مَاۤ اُوْحِیَ|وَمَنْ یَّقْنُتْ|وَمَا لِیَ|فَمَنْ اَظْلَمُ|اِلَیْهِ یُرَدُّ|حٰمٓ|قَالَ فَمَا خَطْبُكُمْ|قَدْ سَمِعَ اللّٰهُ|تَبٰرَكَ الَّذِیْ|عَمَّ'.split('|');
+const QD = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const pn = p => +p + (meta || store.get('zia-qmeta') || { offset: 1 }).offset; // the number printed on the academy's page
 
 let meta = null, hist = {}, S = null; // S: what is open now {sid, page, mode, zoom, hide, shown, rec}
@@ -119,8 +121,11 @@ async function draw(){
     const c = cur ? 'm-' + cur.kind : old ? `old o${old.left}` : '';
     const hid = me.hide && !me.shown.has(k) ? ' hid' : '';
     return `<span class="qw ${c}${hid}" data-w="${k}">${esc(t)}</span>`; };
+  // ruku sign in the margin, as printed: ruku of the surah above, its ayahs inside, ruku of the para below
+  const ruku = ([s, a, j]) => `<span class="rk" role="img" aria-label="Ruku ${s} of the surah, ${a} ayahs, ruku ${j} of the para"><i>${QD(s)}</i><b>ع<i>${QD(a)}</i></b><i>${QD(j)}</i></span>`;
   const BIS = '<span class="bis">بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِیْمِ</span>';
-  const line = l => l.t === 's' ? `<div class="ql sn ${l.b ? '' : 'c'}"><span class="snm">سورة ${SURAH_AR[l.s - 1]}</span>${l.b ? BIS + `<span class="snm">${ARD(l.s)}</span>` : ''}</div>` : l.t === 'b' ? `<div class="ql c">${BIS}</div>` : `<div class="ql ${l.c ? 'c' : ''}">${l.w.map(word).join(' ')}</div>`;
+  const line = l => l.t === 's' ? `<div class="ql sn "><span class="snm">سُوْرَةُ ${SURAH_Q[l.s - 1]} <i>${QD(l.s)}</i></span>${l.b ? BIS : ''}<span class="snm">رُكُوْعَاتُهَا <i>${QD(meta.rukus[l.s - 1])}</i></span></div>` : l.t === 'b' ? `<div class="ql c">${BIS}</div>` : `<div class="ql ${l.c ? 'c' : ''}">${l.w.map(word).join(' ')}${(l.r || []).map(ruku).join('')}</div>`;
+  const headSurah = +(lines.find(l => l.w)?.w[0][0].split(':')[0] || surahOf(p));
   const cnt = k => rec ? Object.values(rec.marks).filter(m => k.includes(m.kind)).length : 0;
   const here = Object.values(wk).filter(m => m.page === p);
   $('#mz').innerHTML = `
@@ -129,7 +134,7 @@ async function draw(){
    <select id="mzSurah" aria-label="Go to surah">${meta.surah.map((x, i) => `<option value="${x}" ${surahOf(p) === i + 1 ? 'selected' : ''}>${i + 1}. ${SURAH[i]}</option>`).join('')}</select>
    <button class="sm" data-m="zoom" aria-label="Text size">${me.zoom === 1 ? 'A+' : 'A−'}</button></div>
   ${rec ? `<div class="mzrec"><b>${SES[rec.session]}</b><span><i class="dot m-mistake"></i>${cnt(['mistake', 'tajweed'])} mistakes</span><span><i class="dot m-atkan"></i>${cnt(['atkan'])} stops</span><button class="sm pri" data-m="finish">Finish</button></div>` : ''}
-  <div class="mzpage ${rec ? 'marking' : ''}" id="mzPage" dir="rtl" lang="ar"><div class="mzhd"><span>پارہ ${ARD(paraOf(p))}</span><b>${ARD(pn(p))}</b><span>${SURAH_AR[(lines.find(l => l.w)?.w[0][0].split(':')[0] || surahOf(p)) - 1]}</span></div><div class="mzin">${lines.map(line).join('')}</div></div>
+  <div class="mzpage ${rec ? 'marking' : ''}" id="mzPage" dir="rtl" lang="ar"><div class="mzhd"><span>${PARA_Q[paraOf(p) - 1]} <i>${QD(paraOf(p))}</i></span><b>${QD(pn(p))}</b><span>${SURAH_Q[headSurah - 1]} <i>${QD(headSurah)}</i></span></div><div class="mzin">${lines.map(line).join('')}</div></div>
   <div class="mznav"><button data-m="next" ${p >= meta.pages ? 'disabled' : ''}>← Next</button><b>Page ${pn(p)}</b><button data-m="prev" ${p <= 1 ? 'disabled' : ''}>Back →</button></div>
   ${rec ? `<p class="note">Press and hold a word to mark a mistake, a stop or tajweed. <button class="link" data-m="cancel">Cancel this recitation</button></p>`
    : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${Object.entries(SES).map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.</span></div>`
@@ -145,7 +150,7 @@ function fit(){
   const pg = $('#mzPage'); if (!pg) return; const box = pg.querySelector('.mzin'); box.style.width = 'auto'; box.style.fontSize = '20px'; box.classList.add('measure');
   let w = 1; for (const l of box.querySelectorAll('.ql:not(.sn)')) w = Math.max(w, l.getBoundingClientRect().width);
   box.classList.remove('measure');
-  const room = pg.clientWidth - 16, size = Math.min(44, 20 * room / (w + 18) * .985) * S.zoom;
+  const room = pg.clientWidth - 16, size = Math.min(44, 20 * room / (w + 36) * .985) * S.zoom;
   box.style.fontSize = size + 'px'; box.style.width = S.zoom > 1 ? room * S.zoom + 'px' : 'auto';
 }
 addEventListener('resize', () => { if ($('#mzPage')) fit(); });

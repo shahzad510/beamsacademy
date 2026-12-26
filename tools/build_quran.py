@@ -13,7 +13,11 @@ Nothing is written unless every check passes. The Quran text is copied as it is.
 import argparse, hashlib, json, pathlib, re, shutil, sqlite3, sys, unicodedata
 
 AYAHS = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6]
-PARA_STARTS = ["1:1","2:142","2:253","3:93","4:24","4:148","5:82","6:111","7:88","8:41","9:93","11:6","12:53","15:1","17:1","18:75","21:1","23:1","25:21","27:56","29:46","33:31","36:28","39:32","41:47","46:1","51:31","58:1","67:1","78:1"]
+# Para starts of the Indo-Pak print. Seven of them differ from the Madinah print.
+PARA_STARTS = ["1:1","2:142","2:253","3:92","4:24","4:148","5:83","6:111","7:88","8:41","9:94","11:6","12:53","15:2","17:1","18:75","21:1","23:1","25:21","27:60","29:45","33:31","36:22","39:32","41:47","46:1","51:31","58:1","67:1","78:1"]
+# Ruku ends carry the sign U+06E0, except these six, where another sign takes its place.
+RUKU_END_NO_SIGN = ["3:171","7:206","16:50","25:60","53:62","96:19"]
+RUKUS = 558
 PAGES, LINES = 548, 16
 PRINT_OFFSET = 1   # the academy's print numbers Al-Fatihah as page 2
 
@@ -76,6 +80,24 @@ def main():
     for i, (p, l) in enumerate(hdr):
         if l["t"] == "s" and l["s"] not in (1, 9) and not (i + 1 < len(hdr) and hdr[i + 1][1]["t"] == "b"): l["b"] = 1
 
+    # ruku numbers for the margin: [ruku of the surah, ayahs in it, ruku of the para]
+    ends = {f"{s}:{y}" for s, y, n, t in words.values() if "\u06e0" in t} | set(RUKU_END_NO_SIGN)
+    if len(ends) != RUKUS: bad.append(f"{len(ends)} rukus found, expected {RUKUS}")
+    if not all(f"{s+1}:{n}" in ends for s, n in enumerate(AYAHS)): bad.append("a surah does not end with a ruku")
+    ruku, per_surah, in_para, prev = {}, [0] * 114, 0, 0
+    for s, y in want:
+        k = f"{s}:{y}"
+        if k in PARA_STARTS: in_para = 0
+        if y == 1: prev = 0
+        if k in ends: per_surah[s-1] += 1; in_para += 1; ruku[k] = [per_surah[s-1], y - prev, in_para]; prev = y
+    last_word = {}
+    for i in sorted(words): s, y, n, t = words[i]; last_word[f"{s}:{y}"] = f"{s}:{y}:{n}"
+    at_word = {last_word[k]: r for k, r in ruku.items() if k in last_word}
+    for pg in out.values():
+        for l in pg:
+            r = [at_word[w[0]] for w in l.get("w", []) if w[0] in at_word]
+            if r: l["r"] = r
+
     # Places where the academy's print ends a line with a lone waw that belongs to the next word.
     fixes = json.loads(pathlib.Path(a.fixes).read_text())
     for at in fixes["waw_at_line_end"]:
@@ -117,7 +139,7 @@ def main():
         body = json.dumps({"from": lo, "pages": [out[p] for p in range(lo, hi + 1)]}, ensure_ascii=False, separators=(",", ":")).encode()
         (dst / f"para-{i+1:02}.json").write_bytes(body); sha.append({"from": lo, "to": hi, "sha": hashlib.sha256(body).hexdigest()})
     shutil.copy(a.font, dst / "indopak.woff2")
-    (dst / "meta.json").write_text(json.dumps({"pages": PAGES, "offset": PRINT_OFFSET, "para": para, "surah": surah, "files": sha}, separators=(",", ":")))
+    (dst / "meta.json").write_text(json.dumps({"pages": PAGES, "offset": PRINT_OFFSET, "rukus": per_surah, "para": para, "surah": surah, "files": sha}, separators=(",", ":")))
     print(f"OK: 114 surahs, {len(seen)} ayahs, {len(words)} words, {PAGES} pages written to {dst}")
 
 def page_first(out, p):

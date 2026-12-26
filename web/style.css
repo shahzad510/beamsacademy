@@ -161,14 +161,19 @@ button:disabled{opacity:.5;cursor:default}
 .mzrec button{margin-left:auto}
 .dot{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .mzpage{background:light-dark(#fffdf5,#16211d);border:2px solid var(--gold);border-radius:8px;padding:8px 6px;overflow-x:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y pinch-zoom}
-.mzin{padding-left:.9em;font-family:IndoPak;line-height:2.15;letter-spacing:0}
+.mzin{padding-left:1.8em;font-family:IndoPak;line-height:2.15;letter-spacing:0}
 .ql{display:flex;justify-content:space-between;white-space:nowrap;min-height:2.15em}
 .ql.c{justify-content:center;gap:.28em}
 .mzin.measure .ql{width:max-content;justify-content:flex-start;gap:.2em}
 .ql{border-bottom:1px solid light-dark(#d9cfae,#33443c)}.ql:last-child{border:0}
 .ql.sn{align-items:center;background:var(--green2)}
-.snm{font:700 .82em/1.4 Amiri,serif;padding:0 .5em;color:var(--green)}@media(prefers-color-scheme:dark){.snm{color:var(--gold)}}
-.mzhd{display:flex;justify-content:space-between;font:700 15px/1.6 Amiri,serif;border-bottom:2px solid var(--gold);padding:0 6px 4px;margin-bottom:2px}
+.snm{font-size:.74em;padding:0 .4em;color:var(--green)}@media(prefers-color-scheme:dark){.snm{color:var(--gold)}}
+.mzhd{display:flex;justify-content:space-between;font:400 17px/1.9 IndoPak;border-bottom:2px solid var(--gold);padding:0 6px 4px;margin-bottom:2px}
+.ql{position:relative}.snm i,.rk i{font-style:normal}.snm i{display:inline-block;border:1px solid currentColor;border-radius:99px;padding:0 .45em;line-height:1.25;font-size:1.15em}
+.rk{position:absolute;left:-1.75em;top:50%;transform:translateY(-50%);width:1.1em;display:grid;justify-items:center;line-height:1;color:var(--green)}
+.rk>i{font-size:.85em;line-height:.62}.rk b{font-weight:400;font-size:1.05em;line-height:1.05;position:relative}.rk b i{position:absolute;left:.36em;top:.5em;font-size:.58em;line-height:1}
+.mzhd b{font-weight:400}.mzhd b,.mzhd i{font-style:normal;font-size:1.4em;line-height:1.2}
+@media(prefers-color-scheme:dark){.rk{color:var(--gold)}}
 .mkw{font-family:IndoPak;font-weight:400;font-size:34px!important;line-height:1.9;text-align:center;margin:0}
 .mkb{display:grid;gap:8px}.mkb button{min-height:52px;font-size:17px;color:var(--ink)}.mkb .cur{outline:3px solid var(--green)}
 .qw{border-radius:5px;padding:0 .06em}
