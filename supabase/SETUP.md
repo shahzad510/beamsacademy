@@ -8,10 +8,12 @@
 ## 2. Make the database
 1. In the left menu open **SQL Editor** and press **New query**.
 2. Paste all of `migrations/0001_init.sql` and press **Run**. It should say "Success. No rows returned".
+3. Press **New query** again, paste all of `migrations/0002_grants.sql` and press **Run**. This lets the app read and write the tables (new Supabase projects keep tables closed until you allow them).
 
 ## 3. Add the kids' login function
 1. Left menu: **Edge Functions**, then **Deploy a new function**, then **Via editor**.
 2. Name it `manage-login`, paste all of `functions/manage-login/index.ts`, press **Deploy**.
+3. Open the function's **Details** (settings) and turn **off** "Verify JWT with legacy secret", then save. The function checks who is calling by itself, and the legacy check blocks the new-style keys.
 
 ## 4. Send Claude two things (both are safe to share, they are meant to be public)
 - **Project URL**, like `https://abcdefgh.supabase.co`

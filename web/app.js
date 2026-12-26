@@ -142,7 +142,10 @@ async function start(){
     if (location.hash.startsWith('#award-')) { await showShared(location.hash.slice(7)); return; }
     if (!session) { me = null; showSignIn(); return; }
     const { data: prof, error } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
-    if (error || !prof) { gate(`<div class="login"><h2>Account not ready</h2><p>Please try again in a minute.</p><button class="pri" id="so">Sign out</button></div>`); $('#so').onclick = signOut; return; }
+    if (error || !prof) {
+      const why = error ? (error.message || 'Unknown error') + (error.code ? ' (code ' + error.code + ')' : '') : 'No profile was found for this account.';
+      gate(`<div class="login"><h2>Account not ready</h2><p>Please try again in a minute. If it keeps happening, send this to whoever set up the app:</p><p class="err">${esc(why)}</p><button class="pri" id="rt">Try again</button><button id="so">Sign out</button></div>`);
+      $('#so').onclick = signOut; $('#rt').onclick = () => { starting = false; start(); }; return; }
     me = prof;
     if (me.role === 'pending') {
       gate(`<div class="login"><h2>Assalamu alaikum${me.full_name?', '+esc(me.full_name):''}</h2><p>Your account is made. The principal needs to approve it before you can see students. Please check back later.</p><button class="pri" id="rf">Check again</button><button id="so">Sign out</button></div>`);
