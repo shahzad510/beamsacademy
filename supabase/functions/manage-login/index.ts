@@ -1,4 +1,4 @@
-// Zia ul Ilm: lets the principal create, reset or remove a student's
+// Alzua-lil-ilm: lets the principal create, reset or remove a student's
 // username + PIN login. Kids under 13 never need an email address.
 // Deploy: Supabase dashboard > Edge Functions > Deploy a new function >
 // name it "manage-login", paste this file, Deploy.
@@ -6,7 +6,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 // Kids sign in with "username" + PIN. Under the hood that is an email of
 // username@KID_DOMAIN that never receives mail. Keep this the same in the app.
-const KID_DOMAIN = "kids.ziaulilm.app";
+const KID_DOMAIN = "kids.alzualililm.app";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",

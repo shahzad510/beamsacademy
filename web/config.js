@@ -2,7 +2,7 @@
 window.ZIA_CONFIG = {
   SUPABASE_URL: "https://uvpywwzsaozaupuhhfyx.supabase.co",
   SUPABASE_KEY: "sb_publishable_IgJpbKq4c_yOdgVAe_kSNA_YcEKsQmA",
-  KID_DOMAIN: "kids.ziaulilm.app", // must match the manage-login function
+  KID_DOMAIN: "kids.alzualililm.app", // must match the manage-login function
   GOOGLE: false,                 // turn on after Google sign-in is set up in Supabase
   FACEBOOK: false                // turn on after Facebook sign-in is set up in Supabase
 };

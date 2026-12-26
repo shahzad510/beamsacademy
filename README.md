@@ -1,4 +1,4 @@
-# Zia ul Ilm academy app
+# Alzua-lil-ilm academy app
 
 Quran and hifz academy management: student profiles, daily sabaq / sabqi / manzil
 log, learning curve, classes, teachers, parents, awards with share links.

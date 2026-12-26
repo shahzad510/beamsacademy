@@ -1,4 +1,4 @@
--- Zia ul Ilm: Supabase database, version 1
+-- Alzua-lil-ilm: Supabase database, version 1
 -- Paste this whole file into Supabase > SQL Editor > New query, then press Run.
 -- Safe to read top to bottom: tables, then helper functions, then security rules.
 

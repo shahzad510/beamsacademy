@@ -1,8 +1,8 @@
-# Zia ul Ilm on Supabase: setup steps
+# Alzua-lil-ilm on Supabase: setup steps
 
 ## 1. Make the project (5 minutes)
 1. Go to https://supabase.com and sign up (free plan is enough to start).
-2. Press **New project**. Name: `zia-ul-ilm`. Pick a region near you (for Pakistan: Mumbai or Singapore).
+2. Press **New project**. Name: `alzua-lil-ilm`. Pick a region near you (for Pakistan: Mumbai or Singapore).
 3. Make a database password and save it somewhere safe. **Don't send it to anyone, Claude included.**
 
 ## 2. Make the database

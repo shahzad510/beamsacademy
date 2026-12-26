@@ -1,4 +1,4 @@
-/* Zia ul Ilm academy app, Supabase version */
+/* Alzua-lil-ilm academy app, Supabase version */
 {
 const C = window.ZIA_CONFIG || {};
 const $ = s => document.querySelector(s);
@@ -282,7 +282,7 @@ const shareUrl = code => location.origin + location.pathname + '#award-' + code;
 async function showShared(code){
   const { data } = await sb.rpc('get_shared_award', { code });
   const a = data && data[0];
-  gate(a ? `<div class="login share"><span class="badge">Zia ul Ilm award</span><h2 style="margin-top:10px">${esc(a.title)}</h2>
+  gate(a ? `<div class="login share"><span class="badge">Alzua-lil-ilm award</span><h2 style="margin-top:10px">${esc(a.title)}</h2>
     ${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : ''}<p>Congratulations to <b>${esc(a.student_first_name)}</b>${a.para?' for completing Para '+esc(a.para):''}.</p><p class="muted">${esc(a.awarded_on)}</p>
     <button id="home">Open the academy app</button></div>` : `<div class="login"><h2>Award not found</h2><p>This link may have been turned off.</p><button id="home">Open the academy app</button></div>`);
   $('#home').onclick = () => { history.replaceState(null,'',location.pathname); start(); };
