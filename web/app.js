@@ -40,7 +40,7 @@ const fromRow = r => ({ id:r.id, date:r.lesson_date, sabaqPara:r.sabaq_para, sab
   manzil:r.manzil, manzilGrade:r.manzil_grade, mistakes:r.mistakes, atkan:r.atkan, tajweed:r.tajweed, revision:r.revision, calligraphy:r.calligraphy, callNote:r.calligraphy_note, remarks:r.remarks,
   status:r.status || 'present', tarjama:r.tarjama, tarjamaGrade:r.tarjama_grade, writingDone:r.writing_done, writingGrade:r.writing_grade });
 const toRow = (sid, d) => ({ student_id:sid, lesson_date:d.date, sabaq_para:d.sabaqPara, sabaq:d.sabaq, lines:d.lines, sabaq_grade:d.sabaqGrade, sabqi:d.sabqi, sabqi_grade:d.sabqiGrade,
-  manzil:d.manzil, manzil_grade:d.manzilGrade, mistakes:d.mistakes, atkan:d.atkan, tajweed:d.tajweed, revision:d.revision, calligraphy:d.calligraphy, calligraphy_note:d.callNote, remarks:d.remarks,
+  manzil:d.manzil, manzil_grade:d.manzilGrade, mistakes:d.mistakes, atkan:d.atkan, ...(d.tajweed != null ? { tajweed:d.tajweed } : {}), revision:d.revision, calligraphy:d.calligraphy, calligraphy_note:d.callNote, remarks:d.remarks,
   status:d.status || 'present', tarjama:d.tarjama, tarjama_grade:d.tarjamaGrade, writing_done:d.writingDone, writing_grade:d.writingGrade });
 
 async function q(p, what){ const { data, error } = await p; if (error) { toast((what||'Something went wrong')+': '+error.message); throw error; } return data; }
