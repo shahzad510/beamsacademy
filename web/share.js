@@ -13,11 +13,14 @@ let LOGO = null; { const im = new Image(); im.onload = () => LOGO = im; im.src =
 const SAY = 'مَا شَاءَ اللّٰهُ', SERIF = 'Amiri, Georgia, serif', SANS = 'Instrument Sans, sans-serif';
 /* ask for the fonts early, because the picture is drawn in the same moment as the press */
 let asked = false;
-const ready = () => { if (!asked && document.fonts) { asked = true; for (const [f, t] of [['700 60px Amiri', SAY + 'Aa'], ['400 40px Instrument Sans', 'Aa'], ['600 40px Instrument Sans', 'Aa'], ['700 40px Instrument Sans', 'Aa']]) document.fonts.load(f, t).catch(() => {}); } };
+/* the medallions are drawn from their SVG, which takes a moment to load, so they are loaded before the press */
+const ART = new Map(), plain = svg => svg.replace(/em\d+/g, 'em');
+const load = svg => { const k = plain(svg); if (!k || ART.has(k)) return ART.get(k); const im = new Image(), p = new Promise(ok => { im.onload = () => { ART.set(k, im); ok(); }; im.onerror = () => { ART.delete(k); ok(); }; }); ART.set(k, p); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(k.replace('<svg ', '<svg width="570" height="570" ')); return p; };
+const ready = (arts = []) => { arts.forEach(a => a && load(a)); if (!asked && document.fonts) { asked = true; for (const [f, t] of [['700 60px Amiri', SAY + 'Aa'], ['400 40px Instrument Sans', 'Aa'], ['600 40px Instrument Sans', 'Aa'], ['700 40px Instrument Sans', 'Aa']]) document.fonts.load(f, t).catch(() => {}); } };
 
 /* an award { title, name, date, big, small, icon } as a 4 by 5 picture, the tallest that Instagram shows whole */
-function picture({ title, name, date, big, small, icon, tone }){
-  const [light, mid, dark] = pic.tone(tone);
+function picture({ title, name, date, big, small, icon, tone, art, ink, ur }){
+  const [light, mid, dark] = ink || pic.tone(tone);
   const W = 1080, H = 1350, cx = W / 2, cy = 520, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   const bg = g.createRadialGradient(cx, cy, 80, cx, cy, 980); bg.addColorStop(0, light); bg.addColorStop(.5, mid); bg.addColorStop(1, dark); g.fillStyle = bg; g.fillRect(0, 0, W, H);
   const beam = g.createRadialGradient(cx, cy, 250, cx, cy, 900); beam.addColorStop(0, 'rgba(243,199,102,.34)'); beam.addColorStop(1, 'rgba(243,199,102,0)');
@@ -25,10 +28,13 @@ function picture({ title, name, date, big, small, icon, tone }){
   rays(30, 250, 1000, 14, 56, beam);
   const gold = g.createLinearGradient(cx - 240, cy - 240, cx + 240, cy + 240); gold.addColorStop(0, '#fbe6a8'); gold.addColorStop(.5, '#e9b445'); gold.addColorStop(1, '#f7d98c');
   const disc = (r, c) => { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = c; g.fill(); };
-  g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 60; g.shadowOffsetY = 22; disc(246, gold); g.restore();
-  disc(234, mid); rays(30, 158, 224, 13, 3, gold); disc(152, gold); disc(144, light);
+  const got = art && ART.get(plain(art)), im = got instanceof Image ? got : null;
+  if (im) { g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 60; g.shadowOffsetY = 22; g.drawImage(im, cx - 285, cy - 285, 570, 570); g.restore(); }
+  else { g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 60; g.shadowOffsetY = 22; disc(246, gold); g.restore();
+  disc(234, mid); rays(30, 158, 224, 13, 3, gold); disc(152, gold); disc(144, light); }
   g.textAlign = 'center'; g.fillStyle = '#fff';
-  if (big) { g.font = '700 38px ' + SANS; g.fillStyle = '#f3c766'; g.fillText(small, cx, cy - 58); g.fillStyle = '#fff'; g.font = `700 ${String(big).length > 2 ? 112 : 142}px ${SANS}`; g.fillText(big, cx, cy + 72); }
+  if (im) { /* drawn above */ }
+  else if (big) { g.font = '700 38px ' + SANS; g.fillStyle = '#f3c766'; g.fillText(small, cx, cy - 58); g.fillStyle = '#fff'; g.font = `700 ${String(big).length > 2 ? 112 : 142}px ${SANS}`; g.fillText(big, cx, cy + 72); }
   else { g.save(); g.translate(cx - 90, cy - 90); g.scale(7.5, 7.5); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(pic.path(icon || 'star'))); g.restore(); }
   g.fillStyle = '#f3c766'; g.font = '700 92px ' + SERIF; g.direction = 'rtl'; g.fillText(SAY, cx, 190); g.direction = 'ltr';
   // text that gets smaller until it fits, on one or two lines
@@ -36,6 +42,7 @@ function picture({ title, name, date, big, small, icon, tone }){
     ls.slice(0, 2).forEach((l, i) => g.fillText(l, cx, y + i * size * gap, max)); return y + Math.min(ls.length, 2) * size * gap; };
   g.fillStyle = '#fff'; const y = fit(name, 128, 60, s => `700 ${s}px ${SERIF}`, 900, 928, 1);
   g.fillStyle = 'rgba(255,255,255,.92)'; fit(title, 50, 34, s => `400 ${s}px ${SANS}`, 860, y - 42, 1.25);
+  if (ur) { g.fillStyle = '#f3c766'; g.font = '700 54px ' + SERIF; g.direction = 'rtl'; g.fillText(ur, cx, y + 38); g.direction = 'ltr'; }
   g.fillStyle = 'rgba(243,199,102,.5)'; g.fillRect(cx - 60, 1150, 120, 3);
   if (date) { g.font = '400 32px ' + SANS; g.fillStyle = 'rgba(255,255,255,.72)'; g.fillText(longDay(date), cx, 1204); }
   g.font = '700 46px ' + SERIF; const t = 'Alzua-lil-ilm', tw = g.measureText(t).width, x0 = cx - (tw + 84) / 2; if (LOGO) g.drawImage(LOGO, x0, 1236, 70, 70);
@@ -48,6 +55,7 @@ const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${NET[k]
 const row = (attr = '') => `<div class="soc" role="group" aria-label="Share">${Object.keys(NET).map(k => `<button type="button" class="so-${k}" data-net="${k}" ${attr} aria-label="Share on ${NET[k][0]}" title="${NET[k][0]}">${icon(k)}</button>`).join('')}</div>`;
 const save = url => { const l = document.createElement('a'); l.href = url; l.download = 'alzua-award.png'; document.body.append(l); l.click(); l.remove(); };
 async function send(net, a){
+  if (a.art) await load(a.art);
   const url = picture(a).toDataURL('image/png'), raw = atob(url.split(',')[1]), file = new File([Uint8Array.from(raw, c => c.charCodeAt(0))], 'alzua-award.png', { type: 'image/png' }), text = caption(a), name = NET[net][0];
   if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
     toast(`Choose ${name} in the list`);
@@ -56,7 +64,8 @@ async function send(net, a){
   const to = { whatsapp: 'https://wa.me/?text=' + encodeURIComponent(text), x: 'https://x.com/intent/post?text=' + encodeURIComponent(text), facebook: 'https://www.facebook.com/', instagram: 'https://www.instagram.com/' }[net];
   const l = document.createElement('a'); l.href = to; l.target = '_blank'; l.rel = 'noopener'; l.click(); save(url); toast(`Picture saved. Add it to your ${name} ${net === 'whatsapp' ? 'message' : 'post'}.`);
 }
-function dialog(a){
+async function dialog(a){
+  if (a.art) await load(a.art);
   const url = picture(a).toDataURL('image/png');
   dlg.innerHTML = `<form method="dialog" class="sharebox"><h3>Share this award</h3><img src="${url}" alt="Award picture: ${esc(a.name)}, ${esc(a.title)}" class="cardimg">
    ${row()}<p class="muted full" style="margin:0;text-align:center">Only the first name is shown.</p>

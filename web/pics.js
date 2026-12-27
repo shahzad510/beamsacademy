@@ -27,16 +27,11 @@ const strip = (at, n) => `<div class="pstrip" style="--n:${n}" aria-hidden="true
 const mini = (lay, hits) => `<svg class="qmini" viewBox="0 0 100 138" aria-hidden="true"><rect class="pp" x="1" y="1" width="98" height="136" rx="6"/>${lay.map((l, i) => l.map(([k, a, w]) => { const h = hits[k], y = 9 + i * (120 / Math.max(lay.length, 1)); return `<rect class="${h ? 'h-' + h : ''}" x="${(93 - (a + w) * 86).toFixed(1)}" y="${(h ? y - 1.6 : y).toFixed(1)}" width="${Math.max(h ? 7 : 1, w * 86 - 1).toFixed(1)}" height="${h ? 6.6 : 3.4}" rx="1.5"/>`; }).join('')).join('')}</svg>`;
 /* the colours of a badge: light, middle, dark */
 const TONE = { green: ['#137a5b', '#0b4a37', '#06291e'], blue: ['#1d6f93', '#10465f', '#082634'], plum: ['#84447f', '#4f2453', '#28102b'], red: ['#a84636', '#6d271d', '#38100b'], navy: ['#4359ab', '#263670', '#111a3b'], bronze: ['#94661f', '#5d3f10', '#332105'] };
-/* A round badge with the rays of the logo */
-function badge(big, small, icon, locked, tone = 'green'){
-  const rays = Array.from({ length: 30 }, (_, i) => `<path d="M60 8l3.2 15h-6.4z" transform="rotate(${i * 12} 60 60)"/>`).join('');
-  return `<svg class="bdg ${locked ? 'lk' : ''}" style="--t0:${TONE[tone][0]};--t1:${TONE[tone][1]}" viewBox="0 0 120 120" aria-hidden="true"><circle class="b0" cx="60" cy="60" r="58"/><g class="b1">${rays}</g><circle class="b2" cx="60" cy="60" r="35"/>${icon ? `<path class="bi" transform="translate(39 39) scale(1.75)" d="${P[icon]}"/>` : `<text class="bs" x="60" y="47">${esc(small)}</text><text class="bn" x="60" y="76">${esc(big)}</text>`}</svg>`;
-}
 /* fewer is better, so a falling line is good */
 function line(vals){
   const v = vals.map((y, i) => [i, y]).filter(x => x[1] != null); if (v.length < 2) return '';
   const n = vals.length, mx = Math.max(1, ...v.map(x => x[1])), X = i => (i + .5) / n * 320, Y = y => 50 - y / mx * 34;
   return `<svg class="mline" viewBox="0 0 320 60" aria-hidden="true"><path d="M${v.map(([i, y]) => X(i).toFixed(1) + ' ' + Y(y).toFixed(1)).join('L')}"/>${v.map(([i, y]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="4.5"/><text x="${X(i).toFixed(1)}" y="${(Y(y) - 9).toFixed(1)}">${y.toFixed(1).replace('.0', '')}</text>`).join('')}</svg>`;
 }
-return { path: k => P[k], tone: k => TONE[k] || TONE.green, ic, pages, strip, mini, badge, line };
+return { path: k => P[k], tone: k => TONE[k] || TONE.green, ic, pages, strip, mini, line };
 };
