@@ -33,7 +33,7 @@ const stu = id => D.students.find(s => s.id === id);
 const isP = () => me?.role === 'principal', isT = () => me?.role === 'teacher', isS = () => me?.role === 'student', isPa = () => me?.role === 'parent';
 const myClassIds = () => isP() ? null : D.classes.filter(c => c.teacher_id === me.teacher_id).map(c => c.id);
 const studentsIn = cid => D.students.filter(s => s.class_id === cid).sort(byName);
-const loginOfStudent = sid => { const p = D.profiles.find(p => p.role === 'student' && p.student_id === sid); return p ? (p.email||'').split('@')[0] : null; };
+const loginOfStudent = sid => { const p = D.profiles.find(p => p.role === 'student' && p.student_id === sid); return p ? (p.username || (p.email||'').split('@')[0]) : null; };
 
 /* DB row <-> app shape for lessons */
 const fromRow = r => ({ id:r.id, date:r.lesson_date, sabaqPara:r.sabaq_para, sabaq:r.sabaq, lines:r.lines, sabaqGrade:r.sabaq_grade, sabqi:r.sabqi, sabqiGrade:r.sabqi_grade,
@@ -58,6 +58,7 @@ async function loadAll(){
   if (isP()) {
     D.profiles = await q(sb.from('profiles').select('*').order('created_at'), 'Loading accounts');
     D.links = await q(sb.from('parent_students').select('*'), 'Loading parents');
+    D.pwreq = (await sb.from('password_requests').select('*').is('done_at', null).order('created_at')).data || [];
   }
   await fees.load();
   if (!isS()) { const fb = await sb.from('feedback').select('*').order('created_at', { ascending:false }).limit(300); D.feedback = fb.error ? [] : fb.data; }
@@ -135,7 +136,20 @@ addEventListener('beforeunload', e => { if (typeof REG !== 'undefined' && regCou
 
 /* ---------- gate: splash, sign in, sign up ---------- */
 const MINSPLASH = Date.now() + 1400;
-function gate(html){ $('#load').hidden = true; $('#gateBox').innerHTML = html; $('#splash').hidden = false; $('#app').hidden = true; }
+const STAFF = C.STAFF_DOMAIN || 'staff.alzualililm.app';
+const slug = n => (n||'').toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.|\.$/g,'');
+const realEmail = e => e && !e.endsWith('@' + STAFF) && !e.endsWith('@' + C.KID_DOMAIN) ? e : '';
+// A Show/Hide button on every password box.
+function addEyes(root){
+  root.querySelectorAll('input[type=password]').forEach(i => {
+    if (i.parentElement.classList.contains('pw')) return;
+    const w = document.createElement('span'); w.className = 'pw'; i.replaceWith(w); w.append(i);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'eye'; b.textContent = 'Show'; b.setAttribute('aria-label', 'Show password');
+    b.onclick = () => { const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; b.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); i.focus(); };
+    w.append(b);
+  });
+}
+function gate(html){ $('#load').hidden = true; $('#gateBox').innerHTML = html; addEyes($('#gateBox')); $('#splash').hidden = false; $('#app').hidden = true; }
 function showSignIn(tab){
   tab = tab || ui.loginTab || localStorage.getItem('zia-login-tab') || 'student';
   const oauth = (C.GOOGLE ? '<button type="button" data-oauth="google">Continue with Google</button>' : '') + (C.FACEBOOK ? '<button type="button" data-oauth="facebook">Continue with Facebook</button>' : '');
@@ -145,24 +159,29 @@ function showSignIn(tab){
      <label>Username<input id="lu" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
      <label>PIN<input id="lp" type="password" inputmode="numeric" autocomplete="current-password"></label>`
    : `${oauth?`<div class="oauth">${oauth}</div><p class="muted" style="margin:0;text-align:center">or with email</p>`:''}
-     <label>Email<input id="lu" type="email" autocomplete="email"></label>
+     <label>Email or username<input id="lu" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
      <label>Password<input id="lp" type="password" autocomplete="current-password"></label>`}
    <p class="err" id="le" role="alert"></p>
    <button class="pri">Sign in</button>
-   ${tab==='staff' ? '<p style="margin:0"><button type="button" class="link" id="toSignUp">New here? Create an account</button> · <button type="button" class="link" id="toForgot">Forgot password</button></p>' : ''}
+   ${tab==='staff' ? '<p style="margin:0"><button type="button" class="link" id="toSignUp">New here? Create an account</button> · <button type="button" class="link" id="toForgot">Forgot password</button></p>' : '<p style="margin:0"><button type="button" class="link" id="toForgot">Forgot PIN</button></p>'}
   </form>`);
   $('#lu').focus();
   $('#lf').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { try{localStorage.setItem('zia-login-tab', b.dataset.tab);}catch(e){} showSignIn(b.dataset.tab); });
   $('#lf').querySelectorAll('[data-oauth]').forEach(b => b.onclick = () => sb.auth.signInWithOAuth({ provider: b.dataset.oauth, options: { redirectTo: location.origin + location.pathname } }));
   if ($('#toSignUp')) $('#toSignUp').onclick = showSignUp;
-  if ($('#toForgot')) $('#toForgot').onclick = showForgot;
+  if ($('#toForgot')) $('#toForgot').onclick = () => showForgot(tab);
   $('#lf').onsubmit = async e => {
     e.preventDefault(); const err = $('#le'); err.textContent = '';
     let u = $('#lu').value.trim().toLowerCase(); const p = $('#lp').value;
     if (!u || !p) { err.textContent = 'Please fill in both boxes.'; return; }
-    if (tab === 'student') u = u + '@' + C.KID_DOMAIN;
-    const { error } = await sb.auth.signInWithPassword({ email: u, password: p });
-    if (error) { err.textContent = /invalid/i.test(error.message) ? (tab==='student' ? 'Username or PIN is wrong.' : 'Email or password is wrong.') : /confirm/i.test(error.message) ? 'Please open the link in the email we sent you first.' : error.message; $('#lp').value=''; $('#lp').focus(); }
+    const uname = !u.includes('@') ? u : '';
+    if (tab === 'student' && uname) u = u + '@' + C.KID_DOMAIN; else if (uname) u = u + '@' + STAFF;
+    let { error } = await sb.auth.signInWithPassword({ email: u, password: p });
+    if (error && uname && /invalid/i.test(error.message)) {
+      // Someone who added their own email still signs in with their username.
+      try { const r = await callLogin({ action: 'username_login', username: uname, pin: p }); if (r?.session) ({ error } = await sb.auth.setSession(r.session)); } catch (e) { /* keep the first error */ }
+    }
+    if (error) { err.textContent = /invalid/i.test(error.message) ? (tab==='student' ? 'Username or PIN is wrong.' : 'Username, email or password is wrong.') : /confirm/i.test(error.message) ? 'Please open the link in the email we sent you first.' : error.message; $('#lp').value=''; $('#lp').focus(); }
   };
 }
 function showSignUp(){
@@ -184,15 +203,21 @@ function showSignUp(){
     if (!data.session) gate(`<div class="login"><h2>Check your email</h2><p>We sent a link to <b>${esc(email)}</b>. Open it to finish making your account, then sign in.</p><button class="pri" id="back">Back to sign in</button></div>`), $('#back').onclick = () => showSignIn('staff');
   };
 }
-function showForgot(){
-  gate(`<form class="login" id="ff"><h2>Reset password</h2><label>Email<input id="fe" type="email"></label><p class="err" id="le"></p><button class="pri">Send reset link</button>
-   <p style="margin:0"><button type="button" class="link" id="back">Back to sign in</button></p><p class="muted" style="margin:0">Students: ask your teacher or the principal for a new PIN.</p></form>`);
-  $('#back').onclick = () => showSignIn('staff');
-  $('#ff').onsubmit = async e => { e.preventDefault(); const { error } = await sb.auth.resetPasswordForEmail($('#fe').value.trim(), { redirectTo: location.origin + location.pathname });
-    $('#le').textContent = error ? error.message : 'If that email has an account, a reset link is on its way.'; };
+function showForgot(tab){
+  const kid = tab === 'student';
+  gate(`<form class="login" id="ff"><h2>${kid ? 'Forgot your PIN?' : 'Forgot your password?'}</h2>
+   <p class="muted" style="margin:0">${kid ? 'If you added your email, type it to get a reset link. Otherwise type your username, and the principal will be told and will give you a new PIN.' : 'Type your email to get a reset link. If you sign in with a username and have not added an email, type your username and the principal will give you a new password.'}</p>
+   <label>${kid ? 'Username or email' : 'Email or username'}<input id="fe" autocapitalize="none" spellcheck="false" autocomplete="username"></label><p class="err" id="le" role="status"></p><button class="pri">${kid ? 'Ask for a new PIN' : 'Continue'}</button>
+   <p style="margin:0"><button type="button" class="link" id="back">Back to sign in</button></p></form>`);
+  $('#back').onclick = () => showSignIn(tab || 'staff');
+  $('#ff').onsubmit = async e => { e.preventDefault(); const v = $('#fe').value.trim().toLowerCase(), out = $('#le'); if (!v) { out.textContent = 'Please fill in the box.'; return; }
+    if (v.includes('@')) { const { error } = await sb.auth.resetPasswordForEmail(v, { redirectTo: location.origin + location.pathname });
+      out.textContent = error ? error.message : 'If that email has an account, a reset link is on its way. Check your inbox.'; return; }
+    const { error } = await sb.rpc('request_password_help', { uname: v });
+    out.textContent = error ? error.message : `Done. If “${v}” is a login here, the principal has been told and will give you a new ${kid ? 'PIN' : 'password'}.`; };
 }
 function showNewPassword(){
-  gate(`<form class="login" id="nf"><h2>Choose a new password</h2><label>New password (8 or more)<input id="np" type="password" autocomplete="new-password"></label><p class="err" id="le"></p><button class="pri">Save password</button></form>`);
+  gate(`<form class="login" id="nf"><h2>Choose a new password</h2><label>New password (8 or more characters)<input id="np" type="password" autocomplete="new-password"></label><p class="err" id="le"></p><button class="pri">Save password</button></form>`);
   $('#nf').onsubmit = async e => { e.preventDefault(); const pw = $('#np').value; if (pw.length < 8) { $('#le').textContent = 'Password must be 8 or more characters.'; return; }
     const { error } = await sb.auth.updateUser({ password: pw }); if (error) $('#le').textContent = error.message; else { toast('Password changed'); start(); } };
 }
@@ -228,11 +253,34 @@ async function start(){
     const want = ui.route && allowed(ui.route) ? ui.route : home();
     if (location.hash.slice(1) !== want) location.hash = want; else render();
     mz.flush();
+    if (session.user.user_metadata?.temp_password && !sessionStorage.getItem('zia-pw-later')) changePassword(true);
   } catch (e) { console.error(e); gate(`<div class="login"><h2>Could not load</h2><p>${esc(e.message||e)}</p><button class="pri" onclick="location.reload()">Try again</button></div>`); }
   finally { starting = false; }
 }
 async function signOut(){ saveUi(); mz.reset(); fees.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
 $('#signOut').onclick = signOut;
+$('#myPw').onclick = () => changePassword(false);
+function changePassword(first){
+  const kid = isS(), what = kid ? 'PIN' : 'password', rule = kid ? '6 to 8 digits' : '8 or more characters';
+  const uname = !!me.username, cur = realEmail(me.email);
+  open(`<h3>${first ? `Choose your own ${what}` : `Change your ${what}`}</h3>
+   ${first ? `<p class="full muted" style="margin:0">You signed in with a ${what} the principal gave you. Choose your own now so only you know it. You can also do this later from the <b>Password</b> button at the top.</p>` : ''}
+   ${uname ? `<p class="full muted" style="margin:0">You sign in with the username <b>${esc(me.username)}</b>.</p>` : ''}
+   ${field('pw', `New ${what} (${rule})${uname && !first ? ', or leave empty to keep it' : ''}`, '', kid ? 'pin' : 'password', 'full')}${field('pw2', `Type it again`, '', kid ? 'pin' : 'password', 'full')}
+   ${uname ? `<fieldset class="full"><legend>Your email (optional)</legend><p class="full muted" style="margin:0 0 6px">Add your email so you can reset a forgotten ${what} yourself. You still sign in with your username. If you forget both, the principal can still reset it.</p>${field('email','Email',cur,'email','full')}</fieldset>` : ''}`,
+   async d => { const pw = d.pw || '', em = (d.email || '').trim().toLowerCase(), emChanged = uname && em !== cur;
+     if (pw || !emChanged) {
+       if (kid ? !/^\d{6,8}$/.test(pw) : pw.length < 8) return `The ${what} must be ${rule}.`;
+       if (pw !== d.pw2) return `The two ${what}s are not the same.`;
+     }
+     if (emChanged) { const r = await callLogin({ action: 'set_my_email', email: em }); me.email = r.email || me.email; }
+     if (pw) { const { error } = await sb.auth.updateUser({ password: pw, data: { temp_password: false } });
+       if (error) return /different/i.test(error.message) ? `Please choose a ${what} that is different from the old one.` : error.message; }
+     toast(pw && emChanged ? `Your new ${what} and email are saved` : pw ? `Your new ${what} is saved` : em ? 'Your email is saved' : 'Your email is removed');
+     if (emChanged) { const { data } = await sb.from('profiles').select('*').eq('id', me.id).single(); if (data) me = data; } });
+  if (first) { $('#fcan').textContent = 'Later'; $('#fcan').onclick = () => { try { sessionStorage.setItem('zia-pw-later', '1'); } catch(e){} dlg.close(); }; }
+  dlg.querySelectorAll('input').forEach(i => i.setAttribute('autocomplete', 'new-password'));
+}
 sb.auth.onAuthStateChange((ev) => {
   if (ev === 'PASSWORD_RECOVERY') { showNewPassword(); return; }
   if (ev === 'SIGNED_IN' && !me) setTimeout(start, 0);
@@ -258,11 +306,12 @@ function vOverview(){
   const ids = myClassIds(), st = visibleStudents().filter(s => s.status === 'active'), cl = D.classes.filter(c => !ids || ids.includes(c.id));
   const t = today(), todayN = D.recent.filter(x => x.date === t).length, pending = D.profiles.filter(p => p.role === 'pending').length;
   return `<div class="bar"><h2 class="grow">${isP() ? 'Academy overview' : 'My classes'}</h2></div>
+   ${isP() ? pwReqCard() : ''}
    ${isP() && pending ? `<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><b>${pending} new account${pending>1?'s':''} waiting for approval.</b> <a href="#people">Review now</a></div>` : ''}
    <div class="stats"><div class="stat"><b>${st.length}</b><span>${isP()?'Active students':'My students'}</span></div>
    ${isP() ? `<div class="stat"><b>${D.teachers.filter(t=>t.active).length}</b><span>Teachers</span></div>` : ''}
    <div class="stat"><b>${cl.length}</b><span>Classes</span></div><div class="stat"><b>${todayN}</b><span>Lessons logged today</span></div></div>
-   ${isP() && !D.students.length ? `<div class="empty"><h3>Start here</h3><p>1. Add teachers. 2. Make classes and give each a teacher. 3. Add students and put them in classes. 4. Approve teacher accounts under Accounts and link each to their teacher record.</p><button class="pri" data-go="teachers">Go to teachers</button></div>` : ''}
+   ${isP() && !D.students.length ? `<div class="empty"><h3>Start here</h3><p>1. Add teachers. 2. Make classes and give each a teacher. 3. Add students and put them in classes. 4. Give each teacher a username and password in their teacher record (press Edit).</p><button class="pri" data-go="teachers">Go to teachers</button></div>` : ''}
    ${isT() && !cl.length ? '<div class="empty">No class is given to you yet. Ask the principal.</div>' : ''}
    <h3 style="margin-top:22px">Classes</h3>
    ${!isS() && cl.length ? `<div class="card" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div class="grow" style="flex:1"><b>Today's register</b><br><span class="muted">${D.recent.filter(x => x.date === today()).length} entries so far today. Fill in the whole class in one screen.</span></div><button class="pri" data-go="register">Open register</button></div>` : ''}
@@ -283,7 +332,8 @@ function vStudents(){
 }
 function vTeachers(){
   return `<div class="bar"><h2 class="grow">Teachers</h2><button class="pri" data-a="addTeacher">Add teacher</button></div>
-  ${D.teachers.length ? `<table class="stack"><thead><tr><th>Name</th><th>Teaches</th><th>Phone</th><th>Classes</th><th>Account</th><th></th></tr></thead><tbody>${D.teachers.map(x => `<tr><td><b>${esc(x.name)}</b>${demoTag(x)}${x.active?'':' <span class="pill">inactive</span>'}</td><td>${esc(x.subject||'')}</td><td>${esc(x.phone||'')}</td><td>${esc(D.classes.filter(c => c.teacher_id === x.id).map(c => c.name).join(', ') || '—')}</td><td>${esc(D.profiles.find(p => p.role==='teacher' && p.teacher_id===x.id)?.email || 'Not linked')}</td><td><button class="sm" data-a="editTeacher" data-id="${esc(x.id)}">Edit</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No teachers yet.</div>'}`;
+  <p class="muted">To let a teacher sign in, press <b>Edit</b> and give them a username and password. They don't need an email.</p>
+  ${D.teachers.length ? `<table class="stack"><thead><tr><th>Name</th><th>Teaches</th><th>Phone</th><th>Classes</th><th>Sign-in</th><th></th></tr></thead><tbody>${D.teachers.map(x => `<tr><td><b>${esc(x.name)}</b>${demoTag(x)}${x.active?'':' <span class="pill">inactive</span>'}</td><td>${esc(x.subject||'')}</td><td>${esc(x.phone||'')}</td><td>${esc(D.classes.filter(c => c.teacher_id === x.id).map(c => c.name).join(', ') || '—')}</td><td>${(() => { const a = D.profiles.find(p => p.role==='teacher' && p.teacher_id===x.id); return a ? esc(a.username || a.email) : '<span class="muted">No login yet</span>'; })()}</td><td><button class="sm" data-a="editTeacher" data-id="${esc(x.id)}">Edit</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No teachers yet.</div>'}`;
 }
 function vClasses(){
   const opts = sel => `<option value="">No class</option>` + D.classes.map(c => `<option value="${esc(c.id)}" ${sel===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
@@ -296,12 +346,32 @@ function vClasses(){
   <div class="grid">${un.length ? card('Not in a class yet','Assign these students',un,null) : ''}${D.classes.map(c => card(esc(c.name) + demoTag(c), 'Teacher: '+esc(tch(c.teacher_id)?.name || 'Not set')+(c.timing?' · '+esc(c.timing):''), active.filter(s => s.class_id === c.id).sort(byName), c.id)).join('')}</div>
   ${!D.classes.length ? '<div class="empty" style="margin-top:14px">No classes yet. Press “Add class”.</div>' : ''}`;
 }
+/* ---------- forgotten passwords (username logins) ---------- */
+function pwWho(p){ return p.role === 'student' ? (stu(p.student_id)?.name || p.full_name) : (tch(p.teacher_id)?.name || p.full_name); }
+function pwReqCard(){
+  const open_ = (D.pwreq || []).filter(r => !r.done_at).map(r => ({ r, p: D.profiles.find(x => x.id === r.profile_id) })).filter(x => x.p);
+  if (!open_.length) return '';
+  return `<div class="card pwreq" style="margin-bottom:16px;border-color:var(--gold)"><b>${open_.length === 1 ? '1 person forgot their password' : open_.length + ' people forgot their password'}</b>
+   ${open_.map(({ r, p }) => `<div class="row"><span><b>${esc(pwWho(p) || '')}</b> <span class="muted">(${p.role === 'student' ? 'student' : 'teacher'}, username ${esc(p.username || '')}) · asked ${esc(String(r.created_at).slice(0,10))}</span></span>
+     <span><button class="sm pri" data-a="pwReset" data-id="${esc(p.id)}">Set new ${p.role === 'student' ? 'PIN' : 'password'}</button> <button class="sm" data-a="pwDone" data-id="${esc(r.id)}">Dismiss</button></span></div>`).join('')}</div>`;
+}
+function pwResetForm(pid){
+  const p = D.profiles.find(x => x.id === pid), kid = p.role === 'student', what = kid ? 'PIN' : 'password';
+  open(`<h3>New ${what} for ${esc(pwWho(p) || '')}</h3><p class="full muted" style="margin:0">Username: <b>${esc(p.username || '')}</b>. Tell them the new ${what}. They will be asked to choose their own after they sign in.</p>
+   ${field('pin', `New ${what} (${kid ? '6 to 8 digits' : '6 or more characters'})`, '', kid ? 'pin' : 'password', 'full')}`,
+   async d => { const pin = d.pin || '';
+     if (kid ? !/^\d{6,8}$/.test(pin) : pin.length < 6) return `The ${what} must be ${kid ? '6 to 8 digits' : '6 or more characters'}.`;
+     await callLogin(kid ? { action: 'reset_pin', student_id: p.student_id, pin } : { action: 'reset_pin', teacher_id: p.teacher_id, pin });
+     await sb.from('password_requests').update({ done_at: new Date().toISOString() }).eq('profile_id', pid).is('done_at', null);
+     toast(`New ${what} saved for ${p.username || pwWho(p)}`); });
+}
 function vPeople(){
-  const isKid = p => (p.email || '').endsWith('@' + C.KID_DOMAIN);
-  const strays = D.profiles.filter(p => isKid(p) && p.role !== 'student');
+  const isKid = p => !!p.username || (p.email || '').endsWith('@' + C.KID_DOMAIN);
+  const strays = D.profiles.filter(p => (p.email || '').endsWith('@' + C.KID_DOMAIN) && p.role !== 'student');
   const rows = D.profiles.filter(p => p.role !== 'student' && p.id !== me.id && !isKid(p)).sort((a,b) => (a.role==='pending'?0:1)-(b.role==='pending'?0:1));
   const linked = p => p.role === 'teacher' ? (tch(p.teacher_id)?.name || 'No teacher record') : p.role === 'parent' ? (D.links.filter(l => l.parent_id === p.id).map(l => stu(l.student_id)?.name).filter(Boolean).join(', ') || 'No children linked') : '';
   return `<div class="bar"><h2 class="grow">Accounts</h2></div>
+  ${pwReqCard()}
   <p class="muted">Teachers and parents make their own accounts. Approve them here and link them to a teacher record or to their children. Student logins are made from each student's Edit form.</p>
   ${strays.length ? `<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><b>${strays.length} student login${strays.length>1?'s are':' is'} not linked to a student:</b> ${strays.map(p => esc((p.email||'').split('@')[0])).join(', ')}.<br>To fix: open that student's Edit form, type the same username and a PIN, and press Save.</div>` : ''}
   ${rows.length ? `<table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked to</th><th></th></tr></thead><tbody>${rows.map(p => `<tr><td><b>${esc(p.full_name||'—')}</b></td><td>${esc(p.email||'')}</td><td>${p.role==='pending'?'<span class="badge">Waiting</span>':esc(ROLE[p.role]||p.role)}</td><td>${esc(linked(p))}</td><td><button class="sm ${p.role==='pending'?'pri':''}" data-a="editPerson" data-id="${esc(p.id)}">${p.role==='pending'?'Approve':'Edit'}</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No other accounts yet. Share the app link with your teachers and ask them to create an account.</div>'}`;
@@ -619,7 +689,7 @@ function shareDialog({ title, sub, name, date, kind, link }){
 
 /* ---------- forms ---------- */
 const dlg = $('#dlg');
-const field = (name, label, val, type='text', extra='') => `<label class="${extra}">${label}<input name="${name}" type="${type}" value="${esc(val ?? '')}"${type==='number'?' step="any" min="0"':''}${type==='password'?' inputmode="numeric" autocomplete="new-password"':''}></label>`;
+const field = (name, label, val, type='text', extra='') => `<label class="${extra}">${label}<input name="${name}" type="${type==='pin'?'password':type}" value="${esc(val ?? '')}"${type==='number'?' step="any" min="0"':''}${type==='pin'?' inputmode="numeric"':''}${type==='pin'||type==='password'?' autocomplete="new-password"':''}></label>`;
 const select = (name, label, opts, val, extra='') => `<label class="${extra}">${label}<select name="${name}">${opts.map(([v,t]) => `<option value="${esc(v)}" ${String(val ?? '') === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
 const gradeOpts = [['','—'],[4,'Excellent'],[3,'Good'],[2,'Average'],[1,'Weak']];
 function open(html, onSave, onDelete){
@@ -632,7 +702,7 @@ function open(html, onSave, onDelete){
   $('#fcan').onclick = () => dlg.close();
   if (onDelete) $('#fdel').onclick = async () => { const b = $('#fdel'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to delete'; return; }
     try { await onDelete(); dlg.close(); await refresh(); } catch (err) { $('#ferr').textContent = err.message || String(err); } };
-  dlg.showModal(); f.querySelector('input,select')?.focus();
+  addEyes(f); dlg.showModal(); f.querySelector('input,select')?.focus();
 }
 const clean = d => { for (const k in d) { if (typeof d[k] === 'string') d[k] = d[k].trim(); if (d[k] === '') d[k] = null; } return d; };
 async function refresh(){ await loadAll(); const m = route.match(/^s-(.+)$/); const sid = route === 'me' ? me.student_id : m && m[1]; if (sid) await loadStudent(sid); render(); }
@@ -646,7 +716,7 @@ function studentForm(id){
    ${field('admission_on','Admission date',s.admission_on,'date')}${field('paras_done','Paras memorised (0–30)',s.paras_done,'number')}
    ${select('status','Status',[['active','Active'],['graduated','Graduated'],['left','Left']],s.status)}${field('graduated_on','Graduated on',s.graduated_on,'date')}
    <label class="full">Notes<textarea name="notes">${esc(s.notes||'')}</textarea></label>
-   <fieldset><legend>Student sign-in</legend>${login ? `<p class="full" style="margin:0">Username: <b>${esc(login)}</b></p>${field('pin','New PIN (6 digits, leave empty to keep)','','password')}` : `${field('username','Username (empty = made from name)',s.name ? s.name.toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.|\.$/g,'') : '')}${field('pin','PIN (6 digits)','','password')}`}</fieldset>`,
+   <fieldset><legend>Student sign-in</legend>${login ? `<p class="full" style="margin:0">Username: <b>${esc(login)}</b></p>${field('pin','New PIN (6 digits, leave empty to keep)','','pin')}` : `${field('username','Username (empty = made from name)',s.name ? s.name.toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.|\.$/g,'') : '')}${field('pin','PIN (6 digits)','','pin')}`}</fieldset>`,
    async d => { clean(d); if (!d.name) return 'Name is needed.';
      let { username, pin } = d; delete d.username; delete d.pin;
      if (!login && pin && !username) username = d.name.toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.|\.$/g,'');
@@ -662,13 +732,24 @@ function studentForm(id){
    id ? async () => { if (login) await callLogin({ action:'delete', student_id:id }); await q(sb.from('students').delete().eq('id', id), 'Deleting'); location.hash = 'students'; } : null);
 }
 function teacherForm(id){
-  const t = id ? tch(id) : { active: true };
+  const t = id ? tch(id) : { active: true }, acc = id && D.profiles.find(p => p.role === 'teacher' && p.teacher_id === id), login = acc && (acc.username || acc.email);
   open(`<h3>${id ? 'Edit teacher' : 'Add teacher'}</h3>${field('name','Name',t.name)}${select('subject','Teaches',[['Hifz','Hifz'],['Nazra','Nazra'],['Tajweed','Tajweed'],['Calligraphy','Calligraphy'],['Other','Other']],t.subject)}
    ${field('phone','Phone',t.phone,'tel')}${field('joined_on','Joined on',t.joined_on,'date')}${select('active','Status',[['true','Teaching now'],['false','Not active']],String(t.active))}
-   <label class="full">Notes<textarea name="notes">${esc(t.notes||'')}</textarea></label>`,
+   <label class="full">Notes<textarea name="notes">${esc(t.notes||'')}</textarea></label>
+   <fieldset><legend>Teacher sign-in</legend>${login ? `<p class="full" style="margin:0">Signs in with: <b>${esc(login)}</b></p>${field('pin','New password (leave empty to keep)','','password')}`
+     : `<p class="full muted" style="margin:0">Choose a username and password and give them to the teacher. They sign in on the “Teacher / parent” tab. No email needed.</p>${field('username','Username',slug(t.name))}${field('pin','Password (6 or more characters)','','password')}`}</fieldset>`,
    async d => { clean(d); if (!d.name) return 'Name is needed.'; d.active = d.active === 'true';
-     if (id) await q(sb.from('teachers').update(d).eq('id', id), 'Saving'); else await q(sb.from('teachers').insert(d), 'Saving'); },
-   id ? () => q(sb.from('teachers').delete().eq('id', id), 'Deleting') : null);
+     let { username, pin } = d; delete d.username; delete d.pin;
+     if (!login && pin && !username) username = slug(d.name);
+     if (pin && pin.length < 6) return 'Password must be at least 6 characters.';
+     if (!login && pin && !/^[a-z0-9._-]{3,30}$/.test(username = username.toLowerCase())) return 'Username: 3 to 30 letters or numbers, no spaces.';
+     let tid = id;
+     if (id) await q(sb.from('teachers').update(d).eq('id', id), 'Saving'); else tid = (await q(sb.from('teachers').insert(d).select('id').single(), 'Saving')).id;
+     if (!login && pin) { await callLogin({ action:'create', teacher_id:tid, username, pin }); toast(`Login ready: ${username}`); }
+     else if (login && pin) { await callLogin({ action:'reset_pin', teacher_id:tid, pin }); await sb.from('password_requests').update({ done_at: new Date().toISOString() }).eq('profile_id', acc.id).is('done_at', null); toast('New password saved'); } },
+   id ? async () => { if (acc) await callLogin({ action:'delete', teacher_id:id }); await q(sb.from('teachers').delete().eq('id', id), 'Deleting'); } : null);
+  const un = dlg.querySelector('[name=username]'), nm = dlg.querySelector('[name=name]');
+  if (un && nm) { un.oninput = () => un.dataset.typed = 1; nm.addEventListener('input', () => { if (!un.dataset.typed) un.value = slug(nm.value); }); }
 }
 function classForm(id){
   const c = id ? cls(id) : {};
@@ -752,7 +833,7 @@ function awardForm(sid, aid){
 function navHtml(){
   const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['fees','Fees'],['feedback','Feedback'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students'],['feedback','Messages']];
   const cur = route.startsWith('q-') && isS() ? 'me' : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route;
-  return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&D.profiles.some(p=>p.role==='pending')||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting()?' •':''}</a>`).join('');
+  return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&(D.profiles.some(p=>p.role==='pending')||(D.pwreq||[]).length)||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting()?' •':''}</a>`).join('');
 }
 function render(){
   if (!me) return;
@@ -789,8 +870,9 @@ $('#main').addEventListener('click', async e => {
   if (b.dataset.a === 'notesAll') { NOTESALL.add(id); render(); return; }
   if (b.dataset.a === 'fbRead' && P) { await q(sb.from('feedback').update({ read_at: new Date().toISOString() }).eq('id', b.dataset.fid), 'Saving'); await refresh(); return; }
   if (b.dataset.a === 'fbDel' && P) { if (!window.confirm('Delete this feedback for good?')) return; await q(sb.from('feedback').delete().eq('id', b.dataset.fid), 'Deleting'); await refresh(); return; }
+  if (b.dataset.a === 'pwDone' && P) { await q(sb.from('password_requests').update({ done_at: new Date().toISOString() }).eq('id', id), 'Saving'); await refresh(); return; }
   if (b.dataset.a === 'delHoliday') { await q(sb.from('holidays').delete().eq('holiday_date', b.dataset.date), 'Removing'); await refresh(); return; }
-  ({ addStudent: P && (() => studentForm()), editStudent: P && (() => studentForm(id)), addTeacher: P && (() => teacherForm()), editTeacher: P && (() => teacherForm(id)),
+  ({ addStudent: P && (() => studentForm()), editStudent: P && (() => studentForm(id)), addTeacher: P && (() => teacherForm()), pwReset: P && (() => pwResetForm(id)), editTeacher: P && (() => teacherForm(id)),
      addClass: P && (() => classForm()), editClass: P && (() => classForm(id)), editPerson: P && (() => personForm(id)),
      addRecord: T && (() => recordForm(id)), editRecord: T && (() => recordForm(id, b.dataset.date)), paras: T && (() => parasForm(id)),
      addAward: T && (() => awardForm(id)), editAward: T && (() => awardForm(id, b.dataset.aid)), addHoliday: P && (() => holidayForm()), note: T && (() => noteForm(id)), feedback: (isPa() || isT()) && (() => feedbackForm()) })[b.dataset.a]?.();
