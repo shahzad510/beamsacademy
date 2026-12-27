@@ -22,6 +22,7 @@ const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: 
 /* ---------- state ---------- */
 let mz = null;             // the 16-line Quran (mushaf.js)
 let fees = null;           // fees (fees.js)
+let ann = null;            // announcements (announcements.js)
 let me = null;             // profile row of the signed-in person
 let ui = {};               // remembered choices
 let route = '';
@@ -60,7 +61,7 @@ async function loadAll(){
     D.links = await q(sb.from('parent_students').select('*'), 'Loading parents');
     D.pwreq = (await sb.from('password_requests').select('*').is('done_at', null).order('created_at')).data || [];
   }
-  await fees.load();
+  await fees.load(); await ann.load();
   if (!isS()) { const fb = await sb.from('feedback').select('*').order('created_at', { ascending:false }).limit(300); D.feedback = fb.error ? [] : fb.data; }
   if (isPa() && D.students.length) {
     const { data } = await sb.from('daily_notes').select('*').in('student_id', D.students.map(x => x.id)).order('note_date', { ascending:false }).limit(D.students.length * 3);
@@ -257,7 +258,7 @@ async function start(){
   } catch (e) { console.error(e); gate(`<div class="login"><h2>Could not load</h2><p>${esc(e.message||e)}</p><button class="pri" onclick="location.reload()">Try again</button></div>`); }
   finally { starting = false; }
 }
-async function signOut(){ saveUi(); mz.reset(); fees.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
+async function signOut(){ saveUi(); mz.reset(); fees.reset(); ann.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
 $('#signOut').onclick = signOut;
 $('#myPw').onclick = () => changePassword(false);
 function changePassword(first){
@@ -298,14 +299,15 @@ function allowed(r){
   if (isS()) return r === 'me';
   if (r.startsWith('s-')) return !!stu(r.slice(2));
   if (isPa()) return r === 'kids';
-  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback','fees'].includes(r));
+  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback','fees','announcements'].includes(r));
 }
 
 /* ---------- views ---------- */
 function vOverview(){
   const ids = myClassIds(), st = visibleStudents().filter(s => s.status === 'active'), cl = D.classes.filter(c => !ids || ids.includes(c.id));
   const t = today(), todayN = D.recent.filter(x => x.date === t).length, pending = D.profiles.filter(p => p.role === 'pending').length;
-  return `<div class="bar"><h2 class="grow">${isP() ? 'Academy overview' : 'My classes'}</h2></div>
+  return `<div class="bar"><h2 class="grow">${isP() ? 'Academy overview' : 'My classes'}</h2>${ann.button()}</div>
+   ${ann.home()}
    ${isP() ? pwReqCard() : ''}
    ${isP() && pending ? `<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><b>${pending} new account${pending>1?'s':''} waiting for approval.</b> <a href="#people">Review now</a></div>` : ''}
    <div class="stats"><div class="stat"><b>${st.length}</b><span>${isP()?'Active students':'My students'}</span></div>
@@ -379,6 +381,7 @@ function vPeople(){
 function vKids(){
   const kids = D.students.sort(byName);
   return `<div class="bar"><h2 class="grow">My children</h2>${fees.ready() && kids.length ? '<button class="pri" data-fee="send">Send fee</button>' : ''}<button data-a="feedback">Send feedback</button></div>
+  ${ann.home()}
   ${fees.reminder()}
   ${kids.length ? `<div class="grid">${kids.map(s => `<div class="card click" data-go="s-${esc(s.id)}" style="cursor:pointer"><h3>${esc(s.name)}</h3><div class="muted">${esc(cls(s.class_id)?.name || '')}</div><p class="big"><b>${esc(s.paras_done||0)}</b> of 30 paras</p>${journey(+s.paras_done||0, 0)}${D.latestNote[s.id] ? `<div class="note1 ${D.latestNote[s.id].note_date === today() ? 'today' : ''}" style="margin-top:12px"><span class="nd">Teacher's note · ${D.latestNote[s.id].note_date === today() ? 'Today' : esc(D.latestNote[s.id].note_date)}</span><p>${esc(D.latestNote[s.id].note)}</p></div>` : ''}<p style="margin:10px 0 0"><span class="btn" style="display:inline-flex;align-items:center">Open progress →</span></p></div>`).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
   ${D.feedback.length ? `<h3 style="margin-top:22px">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
@@ -401,6 +404,7 @@ function vStudent(id){
   const maxL = Math.max(1, ...wall.map(w => +w.lines_30 || 0));
   return `${back}
   <div class="bar"><h2 class="grow">${isS() ? 'Assalamu alaikum, '+esc(first) : esc(s.name)}${demoTag(s)}</h2>${isP() ? `<button data-a="editStudent" data-id="${esc(id)}">Edit details</button>` : ''}${canLog ? `<button data-a="paras" data-id="${esc(id)}">Update paras</button><button class="pri" data-a="addRecord" data-id="${esc(id)}">Log today's lesson</button>` : ''}</div>
+  ${isS() ? ann.home() : ''}
   ${fees.reminder(id)}
   <div class="hero">
    <div class="card"><h3>Quran journey</h3><p class="big"><b>${done}</b> of 30 paras memorised <span class="muted">(${Math.round(done/30*100)}%)</span></p>
@@ -831,7 +835,7 @@ function awardForm(sid, aid){
 
 /* ---------- routing and render ---------- */
 function navHtml(){
-  const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['fees','Fees'],['feedback','Feedback'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students'],['feedback','Messages']];
+  const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['fees','Fees'],['announcements','Announcements'],['feedback','Feedback'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students'],['feedback','Messages']];
   const cur = route.startsWith('q-') && isS() ? 'me' : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route;
   return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&(D.profiles.some(p=>p.role==='pending')||(D.pwreq||[]).length)||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting()?' •':''}</a>`).join('');
 }
@@ -843,7 +847,7 @@ function render(){
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
   $('#nav').innerHTML = navHtml();
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
-  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : vOverview();
+  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : h === 'announcements' ? ann.view() : vOverview();
   if (h.startsWith('q-')) mz.mount();
 
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
@@ -861,6 +865,7 @@ $('#main').addEventListener('click', async e => {
   const stp = e.target.closest('[data-step]'); if (stp) { const row = REG.rows[stp.dataset.step]; row.mistakes = Math.max(0, (+row.mistakes || 0) + +stp.dataset.d); REG.dirty.add(stp.dataset.step); render(); return; }
   if (e.target.closest('#regSave')) { saveRegister(); return; }
   const fe = e.target.closest('[data-fee]'); if (fe) { fees.click(fe); return; }
+  const an = e.target.closest('[data-ann]'); if (an) { ann.click(an); return; }
   const b = e.target.closest('[data-a]'); if (!b) return; const id = b.dataset.id, P = isP(), T = P || isT();
   if (b.dataset.a === 'shareAward') { const a = (D.awards[id]||[]).find(x => x.id === b.dataset.aid), s = stu(id);
     shareDialog({ title: a.title, sub: a.para ? 'Para ' + a.para + ' memorised, alhamdulillah.' : 'Well done, keep it up!', name: (s.name||'').split(' ')[0], date: a.awarded_on, kind: a.kind, link: a.is_public ? shareUrl(a.share_code) : null }); return; }
@@ -894,6 +899,7 @@ $('#main').addEventListener('change', async e => {
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
 fees = window.makeFees({ sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh });
+ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome: () => route === home() || route === 'announcements', render: () => render(), refresh });
 mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,
   afterSave: async sids => {
