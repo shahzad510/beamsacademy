@@ -22,6 +22,7 @@ const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: 
 /* ---------- state ---------- */
 let mz = null;             // the 16-line Quran (mushaf.js)
 let fees = null;           // fees (fees.js)
+let words = null;          // marked words: list, practice, revision test (words.js)
 let ann = null;            // announcements (announcements.js)
 let me = null;             // profile row of the signed-in person
 let ui = {};               // remembered choices
@@ -259,7 +260,7 @@ async function start(){
   } catch (e) { console.error(e); gate(`<div class="login"><h2>Could not load</h2><p>${esc(e.message||e)}</p><button class="pri" onclick="location.reload()">Try again</button></div>`); }
   finally { starting = false; }
 }
-async function signOut(){ saveUi(); mz.reset(); fees.reset(); ann.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
+async function signOut(){ saveUi(); mz.reset(); words.reset(); fees.reset(); ann.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
 $('#signOut').onclick = signOut;
 $('#myPw').onclick = () => changePassword(false);
 function changePassword(first){
@@ -296,7 +297,7 @@ const quranOn = () => C.QURAN === 'all' || (C.QURAN === 'staff' && (isP() || isT
 function visibleStudents(){ return D.students.filter(s => s.status !== 'left' || isP()); }
 function allowed(r){
   if (r === 'credits') return quranOn();
-  if (r.startsWith('q-')) return quranOn() && !!stu(r.slice(2));
+  if (/^[qw]-/.test(r)) return quranOn() && !!stu(r.slice(2));
   if (isS()) return r === 'me';
   if (r.startsWith('s-')) return !!stu(r.slice(2));
   if (isPa()) return r === 'kids';
@@ -469,7 +470,8 @@ function tally(rows, marks){
     sabaq: g('sabaqGrade'), sabqi: g('sabqiGrade'), manzil: g('manzilGrade'), tarjama: g('tarjamaGrade'), cal: g('writingGrade'),
     sabqiN: did('sabqiGrade'), manzilN: did('manzilGrade'), tarjamaN: pres.filter(x => x.tarjama || num(x.tarjamaGrade) != null).length,
     wrote: pres.filter(x => x.writingDone).length,
-    mis: sum(pres.map(x => cnt(x, 'mistakes', 'mistake'))), atk: sum(pres.map(x => cnt(x, 'atkan', 'atkan'))), taj: sum(pres.map(x => cnt(x, 'tajweed', 'tajweed'))) };
+    // the pens add tajweed marks to the day's mistakes, so take them out where they are counted on their own
+    mis: sum(pres.map(x => { const v = cnt(x, 'mistakes', 'mistake'); return v != null && x.mistakes != null && x.tajweed == null ? Math.max(0, v - mk(x.date, 'tajweed')) : v; })), atk: sum(pres.map(x => cnt(x, 'atkan', 'atkan'))), taj: sum(pres.map(x => cnt(x, 'tajweed', 'tajweed'))) };
 }
 /* What to work on, worked out from the numbers. Most important first. */
 function focus(t, first){
@@ -491,7 +493,8 @@ function marksFor(sid){
   if (!quranOn()) return [];
   if (!MK[sid]) { MK[sid] = { list: [], words: {}, busy: true };
     const since = addDays(today(), -60);
-    sb.from('recitations').select('lesson_date,session,word_marks(surah,ayah,word,page,kind)').eq('student_id', sid).gte('lesson_date', since).then(async ({ data }) => {
+    sb.from('recitations').select('lesson_date,session,word_marks(surah,ayah,word,page,kind)').eq('student_id', sid).gte('lesson_date', since).then(async ({ data, error }) => {
+      if (error) { MK[sid].busy = false; MK[sid].failed = true; return; }
       const list = (data || []).flatMap(r => (r.word_marks || []).map(m => ({ ...m, date: r.lesson_date, session: r.session })));
       MK[sid] = { list, words: list.length && mz.wordsOf ? await mz.wordsOf(list) : {}, busy: false }; render(); }, () => { MK[sid].busy = false; });
   }
@@ -502,7 +505,17 @@ function marksHtml(sid, marks){
   const by = {}; for (const m of marks) { const k = m.surah + ':' + m.ayah + ':' + m.word; (by[k] = by[k] || { ...m, n: 0, sess: new Set(), kinds: new Set() }).n++; by[k].sess.add(m.session); by[k].kinds.add(m.kind); }
   const rows = Object.entries(by).sort((a, b) => b[1].n - a[1].n).slice(0, 12), words = MK[sid]?.words || {};
   const KIND = { mistake: 'mistake', atkan: 'atkan (stop)', tajweed: 'tajweed' };
-  return `<p class="ptitle">Words the teacher marked <span class="muted">(practise these)</span></p><div class="mwords">${rows.map(([k, m]) => `<div class="mword k-${[...m.kinds][0]}">${words[k] ? `<span class="ar" lang="ar" dir="rtl">${esc(words[k])}</span>` : ''}<span><b>${esc(mz.surahName ? mz.surahName(m.surah) : 'Surah ' + m.surah)} ${m.surah}:${m.ayah}</b>, word ${m.word}${mz.pageNo ? `, page ${mz.pageNo(m.page)}` : ''}<br><span class="muted">${[...m.kinds].map(x => KIND[x]).join(', ')} in ${[...m.sess].join(', ')}${m.n > 1 ? ` · ${m.n} times` : ''}</span></span></div>`).join('')}</div>${Object.keys(by).length > 12 ? `<p class="note">and ${Object.keys(by).length - 12} more in the Quran section.</p>` : ''}`;
+  const now = mz.loaded(sid) ? mz.marked(sid) : {}; rows.sort((a, b) => !!now[a[0]]?.how - !!now[b[0]]?.how);
+  return `<p class="ptitle">Words the teacher marked <span class="muted">(touch one to see it in the Quran)</span></p><div class="mwords">${rows.map(([k, m]) => `<button type="button" class="mword k-${[...m.kinds][0]}" data-word="${k}" data-page="${m.page}" data-sid="${esc(sid)}">${words[k] ? `<span class="ar" lang="ar" dir="rtl">${esc(words[k])}</span>` : ''}<span><b>${esc(mz.ayahName(m.surah, m.ayah))}</b>, page ${mz.pageNo(m.page)}<br><span class="muted">${now[k]?.how ? '✓ Cleared · ' : ''}${[...m.kinds].map(x => KIND[x]).join(', ')} in ${[...m.sess].join(', ')}${m.n > 1 ? ` · ${m.n} times` : ''}</span></span></button>`).join('')}</div>
+   <p><button type="button" class="pri" data-words="all" data-sid="${esc(sid)}">${isT() ? 'See all marked words or start a test' : isP() ? 'See all marked words' : 'Practise the marked words'}</button></p>`;
+}
+/* The counts, each a link to its words. Counts typed in the register have no words behind them, so say so. */
+function countsHtml(sid, t, marks){
+  const kinds = [['mistake', t.mis, 'mistakes'], ['atkan', t.atk, 'atkan (stops)'], ['tajweed', t.taj, 'tajweed mistakes']], total = t.mis + t.atk + t.taj, n = marks.length;
+  const box = ([k, v, name]) => marks.some(m => m.kind === k) ? `<button type="button" data-words="${k}" data-sid="${esc(sid)}"><b>${v}</b><span>${name}</span><em>See them ›</em></button>` : `<div><b>${v}</b><span>${name}</span></div>`;
+  const who = isT() ? 'To show the words, listen to the student in the Quran section and mark them with the pens.' : 'When the teacher marks words with the pens in the Quran, they appear here to practise.';
+  const say = !quranOn() || MK[sid]?.busy || MK[sid]?.failed || !total || n >= total ? '' : n ? `The exact word is marked for ${n} of these ${total}. The rest were entered in the register as a number only.` : `These were entered in the register as numbers only, so the app does not know which words they were. ${who}`;
+  return `<div class="minis">${kinds.map(box).join('')}</div>${say ? `<p class="note">${say}</p>` : ''}`;
 }
 const meterRow = (name, help, g, extra = '') => `<div class="meter"><div><b>${name}</b> <span class="muted">${help}</span></div><div class="track"><i style="width:${g ? g/4*100 : 0}%;background:${gcol(g)}"></i></div><span class="mw" style="color:${g?gcol(g):'inherit'}">${g == null ? (extra || 'Not recorded') : gword(g)}</span></div>`;
 const parasTxt = t => t.paras.length ? ` in Para ${t.paras.join(', ')}` : '';
@@ -542,7 +555,7 @@ function summaryBody(s, mode, title, head, t, marks, x, first){
      ${meterRow('Tarjama', 'of the sabaq' + (mode !== 'day' ? `, ${t.tarjamaN} of ${t.n} days` : ''), t.tarjama, t.tarjamaN ? 'Done' : 'Not done')}
      ${meterRow('Calligraphy', 'Quran calligraphy of the sabaq' + (mode !== 'day' ? `, ${t.wrote} of ${t.n} days` : t.wrote ? ', done' : ', not done'), t.cal, t.wrote ? 'Done' : 'Not done')}
    </div>
-   <div class="minis"><div><b>${t.mis}</b><span>mistakes</span></div><div><b>${t.atk}</b><span>atkan (stops)</span></div><div><b>${t.taj}</b><span>tajweed mistakes</span></div></div>` : ''}
+   ${countsHtml(s.id, t, marks)}` : ''}
    ${marksHtml(s.id, marks)}
    ${f.length ? `<p class="ptitle">What to focus on${mode === 'day' ? ' tomorrow' : mode === 'week' ? ' next week' : ' next month'}</p><ul class="focus">${f.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}</div>`;
 }
@@ -949,7 +962,7 @@ function awardForm(sid, aid){
 /* ---------- routing and render ---------- */
 function navHtml(){
   const items = isS() ? [['me','My progress'], ...(quranOn() ? [['q-' + me.student_id,'Quran','quran']] : [])] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['fees','Fees'],['announcements','Announcements'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['feedback','Feedback'],['people','Accounts']] : [['overview','Home'],['register','Register'],['students','Students'],['feedback','Messages']];
-  const cur = isS() ? route : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route, many = items.length > 5;
+  const cur = isS() ? (route.startsWith('w-') ? 'me' : route) : /^[sqw]-/.test(route) ? (isPa() ? 'kids' : 'students') : route, many = items.length > 5;
   const news = h => h==='people'&&(D.profiles.some(p=>p.role==='pending')||(D.pwreq||[]).length)||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting(), dot = '<i class="dot" role="img" aria-label="Something new"></i>';
   return items.map(([h,t,i], n) => `<a href="#${esc(h)}" class="${cur===h?'on':''}${many && n > 3 ? ' x' : ''}"${cur===h?' aria-current="page"':''}>${ic(i || (h === 'me' || h === 'kids' ? 'overview' : h))}<span>${t}</span>${news(h) ? dot : ''}</a>`).join('')
     + (many ? `<button type="button" id="more" class="${items.slice(4).some(x => x[0] === cur) ? 'on' : ''}">${ic('more')}<span>More</span>${items.slice(4).some(x => news(x[0])) ? dot : ''}</button>` : '');
@@ -962,7 +975,7 @@ function render(){
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
   $('#nav').innerHTML = navHtml(); $('#nav').className = $('#nav').querySelectorAll('a').length < 2 ? 'one' : '';
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
-  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : h === 'announcements' ? ann.view() : vOverview();
+  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h.startsWith('w-') ? words.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : h === 'announcements' ? ann.view() : vOverview();
   if (h.startsWith('q-')) mz.mount();
 
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
@@ -976,6 +989,8 @@ $('#nav').addEventListener('click', e => { if (e.target.closest('#more')) $('#na
 addEventListener('click', e => { if (!e.target.closest('#nav')) $('#nav').classList.remove('open'); });
 $('#main').addEventListener('click', async e => {
   const go = e.target.closest('[data-go]'); if (go) { location.hash = go.dataset.go; return; }
+  const wd = e.target.closest('[data-word],[data-words]'); if (wd) { wd.dataset.word ? mz.openAt(wd.dataset.sid, +wd.dataset.page, [wd.dataset.word]) : words.open(wd.dataset.sid, wd.dataset.words); return; }
+  const wa = e.target.closest('[data-wa]'); if (wa) { words.click(wa); return; }
   const sg = e.target.closest('[data-seg]'); if (sg) { setUi(sg.dataset.seg, sg.dataset.v); render(); return; }
   const sd = e.target.closest('[data-sumday]'); if (sd) { setUi('sumDay', sd.dataset.sumday); render(); return; }
   const rc = e.target.closest('[data-reg]'); if (rc) { const sid = rc.dataset.reg, k = rc.dataset.k; let v = rc.dataset.v;
@@ -1023,12 +1038,13 @@ ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, f
 mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,
   afterSave: async sids => {
-    for (const sid of sids) delete D.lessons[sid];
+    for (const sid of sids) { delete D.lessons[sid]; delete MK[sid]; }
     if (!REG.dirty.size) REG.key = '';
     else { // keep unsaved register taps, but take the new mistake counts so saving can't undo them
       const { data } = await sb.from('lessons').select('student_id,mistakes,atkan').in('student_id', sids).eq('lesson_date', REG.date || today());
       for (const x of data || []) if (REG.rows[x.student_id]) Object.assign(REG.rows[x.student_id], { mistakes: x.mistakes, atkan: x.atkan });
     }
-    await loadAll(); } });
+    await loadAll(); if (route.startsWith('w-')) render(); } });
+words = window.makeWords({ mz, $, esc, toast, today, nice, plural, stu, canMark: () => isT(), isP, isS, userId: () => me?.id, route: () => route, render: () => render(), backTo: sid => isS() ? 'me' : 's-' + sid });
 start();
 }

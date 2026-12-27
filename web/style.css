@@ -279,6 +279,14 @@ body:has(.mzdock) #toast{bottom:calc(150px + env(safe-area-inset-bottom))}body:h
 .pens{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.pens button{display:flex;gap:6px;align-items:center;justify-content:center;min-height:48px;padding:0 6px;color:var(--ink);border:2px solid transparent;opacity:.6}.pens button[aria-pressed=true]{opacity:1;border-color:var(--ink)}.pens svg{flex:none}
 .penrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px}.penrow>button{min-height:44px;padding:0 14px}.penrow [data-m=finish]{flex:1}.penrow .grow{flex:1;font-weight:600;line-height:1.25}.penrow small{display:block;font-weight:400;color:var(--muted)}
 .penrow label{display:flex;gap:6px;align-items:center;margin:0;font-weight:400}.penrow select{width:auto;min-height:40px;padding:0 6px;margin:0}.penrow input{width:20px;height:20px;min-height:0;margin:0}
+.qw.hit.hit.hit{outline:3px solid var(--lit);outline-offset:1px}
+button.mword{width:100%;height:auto;min-height:56px;text-align:start;font-weight:400;line-height:1.45}
+.minis button{display:block;text-align:start;background:none;padding:0;min-height:0;height:auto;font-weight:400}.minis em{display:block;font-style:normal;font-weight:600;font-size:13px;color:var(--link);margin-top:2px}
+.sbar button[data-wa]{flex:none}.wact{margin:14px 0 0}.wrun .ayah{font:400 clamp(25px,6.4vw,32px)/2.25 IndoPak;margin:12px 0;overflow-wrap:break-word}
+.aw{font:inherit;border-radius:7px;padding:0 .12em}.award .aw{font:400 24px/2 IndoPak;padding:0 8px}
+button.aw.hid{display:inline;min-height:0;color:transparent;background:var(--soft);box-shadow:inset 0 -2px 0 var(--link);-webkit-user-select:none;user-select:none}
+.wrun .chip.ok.on{background:var(--g4)}.wrun .chip.no.on{background:var(--g1)}
+.wgo{display:flex;gap:10px;margin-top:18px}.wgo button{flex:1;min-height:52px}
 .qw.now{background:light-dark(#d5eddf,#1f5540)}.mzstart .on,.award .on{color:#fff;background:var(--green)}
 .p-mistake{--pen:light-dark(#f6b3ac,#8c2f28)}.p-atkan{--pen:light-dark(#ffd98a,#7a5a10)}.p-tajweed{--pen:light-dark(#bcd9f7,#24507a)}
 .mzpage{background:light-dark(#fffdf5,#16211d);border:2px solid var(--gold);border-radius:8px;padding:8px 6px;box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y pinch-zoom}
