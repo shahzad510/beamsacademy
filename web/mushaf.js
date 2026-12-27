@@ -473,5 +473,12 @@ const credits = () => `<div class="bar"><h2 class="grow">Credits</h2></div><div 
   <p>Recitation: Sheikh Mahmoud Khalil al-Husary, Sheikh Mishary Rashid al-Afasy and Sheikh Abdur-Rahman as-Sudais, streamed from ${link('https://alquran.cloud', 'alquran.cloud')} by Islamic Network.</p>
   ${meta?.tarjama ? `<p>Word-by-word tarjama: ${meta.tarjama.link ? link(esc(meta.tarjama.link), esc(meta.tarjama.name)) : esc(meta.tarjama.name)}.</p>` : ''}</div>`;
 
-return { view, mount, card, credits, flush, reset: () => { lisClose(); S = null; hist = {}; } };
+/* Text of marked words, for the daily and weekly summaries. Gives {} when the
+   Quran font or pages can't load, so a word is never shown in another font. */
+async function wordsOf(marks){
+  try { await getFont(); await getMeta(); const out = {};
+    for (const p of [...new Set(marks.map(m => m.page))]) for (const l of await getPage(p)) for (const w of l.w || []) if (!w[2]) out[w[0]] = w[1];
+    return out; } catch (e) { return {}; }
+}
+return { view, mount, card, credits, flush, wordsOf, pageNo: pn, surahName: s => SURAH[s - 1], reset: () => { lisClose(); S = null; hist = {}; } };
 };

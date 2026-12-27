@@ -32,7 +32,7 @@ a{color:var(--link)}
 .login h2{font-size:24px}
 .tabs{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--soft)}
 .tabs button{flex:1 1 auto;padding:0 10px;white-space:nowrap;background:none;border-radius:11px;color:var(--muted)}
-.tabs button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px #0002}
+.tabs button.on{background:light-dark(#fff,#2c4038);color:var(--ink);box-shadow:0 1px 3px #0002}
 .oauth{display:grid;gap:8px}
 .link{background:none;border:0;color:var(--link);text-decoration:underline;text-underline-offset:3px;min-height:auto;padding:0;font-weight:600}
 .link:hover{background:none}
@@ -72,7 +72,7 @@ nav .dot{width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none
  nav a{padding:0 12px;min-height:44px;border-radius:12px}nav a .dot{margin-left:auto}
  nav a:hover{background:var(--soft);color:var(--ink)}nav a.on{background:var(--panel);box-shadow:var(--shadow)}
  #more{display:none}
- .who{border-top:1px solid var(--line);padding:14px 2px 0 6px;order:3}
+ .who{border-top:1px solid var(--line);padding:14px 0 0 4px;order:3}.who .av{width:36px;height:36px;font-size:13px}.who #signOut,.who #myPw{width:34px}.who b,.who .r{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.who br{display:none}
  #page{min-height:100vh}
 }
 @media(max-width:899px){
@@ -176,7 +176,7 @@ a.item:hover{background:light-dark(#f9fbf9,#16231e)}
 /* ---------- a student's page ---------- */
 .back{text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:6px;min-height:44px}
 .seg{display:flex;gap:4px;padding:4px;margin-bottom:18px;border-radius:16px;background:light-dark(#e7ece8,#15211c);overflow-x:auto;scrollbar-width:none;width:max-content;max-width:100%}
-.seg button{flex:none;background:none;color:var(--muted);border-radius:12px;padding:0 18px}.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px #0b2a1f26}
+.seg button{flex:none;background:none;color:var(--muted);border-radius:12px;padding:0 18px}.seg button.on{background:light-dark(#fff,#2c4038);color:var(--ink);box-shadow:0 1px 3px #0b2a1f26}
 @media(max-width:600px){.seg{width:100%}.seg button{flex:1 0 auto;padding:0 11px;font-size:14px}}
 .prof{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}@media(max-width:900px){.prof{grid-template-columns:minmax(0,1fr)}}
 .sbar{margin-bottom:8px}@media(max-width:600px){.sbar{margin-bottom:14px}.sbar .back{flex:1 0 100%}.sbar button{flex:1 1 auto;padding:0 12px}}
@@ -204,6 +204,17 @@ a.item:hover{background:light-dark(#f9fbf9,#16231e)}
 .wmis .wm{text-align:center;font-weight:600;font-size:14px;border-radius:9px;padding:7px 0;background:color-mix(in srgb,var(--g1) calc(var(--m)*38%),var(--soft))}
 .note1{border-radius:14px;padding:13px 16px;margin:10px 0 0;background:var(--soft)}.note1.today{background:var(--gold2)}.kid .note1{margin:0}
 .note1 .nd{font-size:13px;font-weight:600;color:var(--muted)}.note1 p{margin:3px 0 0;white-space:pre-wrap}
+
+.meter .track{grid-row:2}
+/* day, week and month summary */
+.sumcard .summary{max-width:74ch;font-size:17px}
+.daynav{display:flex;align-items:center;gap:8px;margin:0 0 12px}.daynav b{min-width:9em;text-align:center;font-weight:600}.daynav button{width:44px;padding:0;font-size:20px}
+.sumgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:2px 36px;margin:16px 0 4px}
+.mwords{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:10px}
+.mword{display:flex;gap:14px;align-items:center;border-radius:14px;padding:8px 14px;font-size:14px;background:var(--soft)}
+.mword .ar{font:400 26px/1.9 IndoPak;flex:none;padding:0 8px;border-radius:9px;background:light-dark(#f6b3ac,#8c2f28)}.mword.k-atkan .ar{background:light-dark(#ffd98a,#7a5a10)}.mword.k-tajweed .ar{background:light-dark(#bcd9f7,#24507a)}
+.focus{margin:0;padding:14px 18px 14px 36px;border-radius:14px;background:var(--gold2)}.focus li{margin:5px 0;line-height:1.5}
+@media(max-width:600px){:is(.wbars,.wlabels,.wmis)[style*="repeat(12"]{gap:3px}.wlabels[style*="repeat(12"] span{font-size:11px}[style*="repeat(12"] :is(.wm,.wv){font-size:11px}}
 
 /* ---------- register: big, quick taps ---------- */
 .reg{display:grid;gap:14px}
