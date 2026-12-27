@@ -24,11 +24,20 @@ const lastPage = () => IX.from + IX.pages.length - 1 + (META?.offset ?? 1);
 function byPages(n1, n2){ const a = fromPrinted(+n1), b = fromPrinted(+n2 || +n1); if (!IX || !(a >= IX.from) || b < a || b > IX.from + IX.pages.length - 1) return null; return { from: IX.pages[a - IX.from][0], to: IX.pages[b - IX.from][1] }; }
 function after(k){ const [s, a] = k.split(':').map(Number); return a < IX.counts[s - 1] ? `${s}:${a + 1}` : s < 114 ? `${s + 1}:1` : null; }
 const paraOf = p => { if (!META) return null; let i = 0; while (i + 1 < META.para.length && META.para[i + 1] <= p) i++; return i + 1; };
-function pages(p){ const a = printed(pageOf(p.from)), b = printed(pageOf(p.to)); return a === b ? `page ${a}` : `pages ${a}–${b}`; }
+function pages(p){ const a = printed(pageOf(p.from)), b = printed(pageOf(p.to)); return a === b ? `page ${a}` : `pages ${a} to ${b}`; }
+const ayat = (name, a, b) => +a === +b ? `${name}, ayah ${a}` : `${name}, ayat ${a} to ${b}`;
+/* What teachers typed by hand, such as "Ar-Rad 5-9" or "Surah Yaseen 12". Names are matched by their letters. */
+const flat = t => t.toLowerCase().replace(/^(surah|surat|sura)\s+/, '').replace(/[^a-z]/g, '');
+const NAMES = {}; { const seen = {}; SURAH.forEach((n, i) => { NAMES[flat(n)] = i + 1; for (const k of [flat(n.replace(/^[A-Z][a-z]{1,2}-/, '')), flat(n).replace(/[aeiou]/g, '')]) seen[k] = seen[k] === undefined || seen[k] === i + 1 ? i + 1 : 0; }); for (const k in seen) if (seen[k] && !(k in NAMES)) NAMES[k] = seen[k]; }
+const surahOf = n => NAMES[flat(n)] || NAMES[flat(n).replace(/[aeiou]/g, '')] || 0;
+const SPLIT = /^\s*([A-Za-z][A-Za-z' -]*?)[\s,:]+(?:ayah|ayat|ayaat|verses?)?\s*(\d{1,3})(?:\s*(?:-|–|—|to)\s*(\d{1,3}))?\s*$/;
+function typed(t){ const m = SPLIT.exec(t || ''), s = surahOf(m ? m[1] : t || ''); if (!s || !IX) return null; const p = { from: `${s}:${m ? m[2] : 1}`, to: `${s}:${m ? m[3] || m[2] : IX.counts[s - 1]}` }; return ok(p) ? p : null; }
+function words(t){ if (!t) return ''; const m = SPLIT.exec(t); if (!m) return t; if (/^(ayah|ayat|ayaat|verses?)$/i.test(m[1])) return m[3] ? `Ayat ${m[2]} to ${m[3]}` : `Ayah ${m[2]}`; return surahOf(m[1]) ? ayat(m[1].trim(), m[2], m[3] || m[2]) : t; }
+const paras = p => ok(p) && META ? [paraOf(pageOf(p.from)), paraOf(pageOf(p.to))] : null; // every para starts at the top of a page
 function label(p, short){
   if (!IX || !ok(p)) return '';
   const [s1, a1] = p.from.split(':').map(Number), [s2, a2] = p.to.split(':').map(Number);
-  const where = s1 === s2 ? `${SURAH[s1 - 1]} ${s1}:${a1}${a2 !== a1 ? '–' + a2 : ''}` : `${SURAH[s1 - 1]} ${s1}:${a1} – ${SURAH[s2 - 1]} ${s2}:${a2}`;
+  const where = s1 === s2 ? ayat(SURAH[s1 - 1], a1, a2) : `${SURAH[s1 - 1]}, ayah ${a1} to ${SURAH[s2 - 1]}, ayah ${a2}`;
   return short ? where : `${where} · ${pages(p)}`;
 }
 /* Join portions read on several days into one, e.g. for a week. */
@@ -77,5 +86,5 @@ function wire(root){
     el.addEventListener('input', show); el.addEventListener('change', show); el.addEventListener('toggle', show, true);
   });
 }
-return { load, ready, ok, label, span, lines, picker, read, wire, after, pageOf, printed, paraOf, byPages, name: s => SURAH[s - 1] };
+return { words, typed, paras, load, ready, ok, label, span, lines, picker, read, wire, after, pageOf, printed, paraOf, byPages, name: s => SURAH[s - 1] };
 };

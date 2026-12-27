@@ -525,6 +525,6 @@ function lay(p){
   return lays[p];
 }
 return { view, mount, card, place, lay, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
-  ayahName: (s, a) => +s > 1 ? `${SURAH[s - 1]} ${s}:${a}` : +a === 1 ? 'Al-Fatihah, Bismillah' : `Al-Fatihah 1:${a - 1}`, // as the print numbers them
+  ayahName: (s, a) => +s > 1 ? `${SURAH[s - 1]}, ayah ${a}` : +a === 1 ? 'Al-Fatihah, Bismillah' : `Al-Fatihah, ayah ${a - 1}`, // as the print numbers them
   reset: () => { lisClose(); S = null; hist = {}; tests = {}; } };
 };

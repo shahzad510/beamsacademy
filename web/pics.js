@@ -1,4 +1,4 @@
-/* Pictures of a student's progress: rings, 16-line pages, the day calendar and badges.
+/* Pictures of a student's progress: icons, 16-line pages and badges.
    These only draw what they are given. What the numbers mean is worked out in app.js. */
 window.makePics = ({ esc }) => {
 const P = { // 24 by 24 line icons
@@ -14,13 +14,6 @@ const P = { // 24 by 24 line icons
   up: 'M5 17L17.5 6.5M9 6h9v9', level: 'M4 12h15M13.5 6.5L19 12l-5.5 5.5', hand: 'M12 19.5s-7-4.3-7-9.3A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.2c0 5-7 9.3-7 9.3z' };
 const ic = (k, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k]}"/></svg>`;
 
-/* A ring in parts, one for each colour given. null is a part that was not done. */
-function ring(parts, inside, w = 9){
-  const n = parts.length || 1, r = 50 - w / 2, gap = n === 1 ? 0 : Math.min(.35, 1.1 / n), pt = a => `${(50 + r * Math.sin(a)).toFixed(2)} ${(50 - r * Math.cos(a)).toFixed(2)}`, st = Math.PI * 2 / n;
-  const arc = (a, b) => `M${pt(a)}A${r} ${r} 0 ${b - a > Math.PI ? 1 : 0} 1 ${pt(b)}`;
-  const seg = n === 1 ? `<circle cx="50" cy="50" r="${r}" style="stroke:${parts[0] || 'var(--rest)'}"/>` : parts.map((c, i) => `<path d="${arc((i + gap / 2) * st, (i + 1 - gap / 2) * st)}" style="stroke:${c || 'var(--rest)'}"/>`).join('');
-  return `<span class="ring"><svg viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke-width="${w}">${seg}</svg>${inside}</span>`;
-}
 /* New lines as pages of the 16-line Quran. The first "goal" lines are the goal, more than that is gold. */
 function pages(lines, goal, per = 16){
   const n = Math.max(1, Math.ceil(Math.max(lines, goal || 0) / per));
@@ -44,5 +37,5 @@ function line(vals){
   const n = vals.length, mx = Math.max(1, ...v.map(x => x[1])), X = i => (i + .5) / n * 320, Y = y => 50 - y / mx * 34;
   return `<svg class="mline" viewBox="0 0 320 60" aria-hidden="true"><path d="M${v.map(([i, y]) => X(i).toFixed(1) + ' ' + Y(y).toFixed(1)).join('L')}"/>${v.map(([i, y]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="4.5"/><text x="${X(i).toFixed(1)}" y="${(Y(y) - 9).toFixed(1)}">${y.toFixed(1).replace('.0', '')}</text>`).join('')}</svg>`;
 }
-return { path: k => P[k], tone: k => TONE[k] || TONE.green, ic, ring, pages, strip, mini, badge, line };
+return { path: k => P[k], tone: k => TONE[k] || TONE.green, ic, pages, strip, mini, badge, line };
 };
