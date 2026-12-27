@@ -237,5 +237,15 @@ nav a{flex:none}.bar h2.grow{flex:1 0 auto;max-width:100%}
 .pw .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:4px 10px;font-size:13px;min-height:0;border-radius:8px;background:transparent;border:1px solid var(--line);color:var(--muted)}
 .pwreq .row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:8px}
 
+/* ---------- daily / weekly / monthly summary ---------- */
+.daynav{display:flex;align-items:center;gap:10px;margin:0 0 8px}
+.daynav b{min-width:9em;text-align:center}
+.sumgrid{margin:6px 0 10px}
+.mwords{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.mword{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-left:4px solid var(--g1);border-radius:10px;padding:6px 10px;font-size:14px}
+.mword.k-atkan{border-left-color:var(--gold)}.mword.k-tajweed{border-left-color:var(--g2)}
+.mword .ar{font:400 26px/1.9 IndoPak;flex:none}
+.focus{margin:4px 0 0;padding-left:20px}.focus li{margin:4px 0;line-height:1.5}
+
 /* announcements from the principal */
 .ann{margin-bottom:16px}.ann>h3{margin-top:0}.ann .bar{margin:0}.ann .note1+.bar{margin-top:12px}.ann>p{margin:10px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.ann .note1 p{overflow-wrap:anywhere}.ann p[dir]{unicode-bidi:plaintext;text-align:start}
