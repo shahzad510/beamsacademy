@@ -130,6 +130,9 @@ function hifzGoal(sid, r, cur){
   const usual = past.length > 1 ? Math.max(5, Math.round(avg(past) / 5) * 5) : 0;
   const p = quranOn() && cur <= 30 ? mz.place(sid, cur) : null;
   if (!p) return { week, usual, para: null };
+  // where the sabaq ended, from the exact ayat in the register, when that is newer than the last marked page
+  if (PT.ready()) { const lp = pres.filter(x => PT.ok(x.portions?.sabaq)).reverse().find(x => { const pg = PT.pageOf(x.portions.sabaq.to); return pg >= p.from && pg < p.from + p.pages; });
+    if (lp && (!p.at || !p.on || lp.date >= p.on)) p.at = PT.pageOf(lp.portions.sabaq.to) - p.from + 1; }
   // the page the last sabaq was marked on, or else a guess from the lines in the register, which never claims the last page
   const wrote = sum(pres.filter(x => +x.sabaqPara === cur)) / LINES, guess = !p.at, at = p.at || Math.min(p.pages - 1, wrote ? Math.max(1, Math.round(wrote)) : 0), left = p.pages - at;
   return { week, usual, para: { at, pages: p.pages, left, guess, weeks: usual && left ? Math.max(1, Math.round(left * LINES / usual)) : 0 } };
