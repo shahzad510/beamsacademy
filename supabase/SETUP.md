@@ -18,7 +18,8 @@
 10. Same again with `migrations/0009_announcements.sql` (announcements from the principal).
 11. Same again with `migrations/0010_mark_tests.sql` (revision tests on marked words).
 12. Same again with `migrations/0011_lesson_portions.sql` (exact surah, ayat and pages for each lesson).
-13. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
+13. Same again with `migrations/0012_edit_announcements.sql` (lets the principal edit an announcement).
+14. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
 
 ## 3. Add the login function (student and teacher usernames)
 Whenever this file changes, open the function, press **Code**, replace everything with the new file, and press **Deploy** again.
