@@ -51,7 +51,7 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
   function view(){
     if (!A.ready) return `<div class="bar"><h2 class="grow">Announcements</h2></div><div class="empty"><h3>Announcements could not be loaded</h3><p>If this is the first time, run the script <b>0009_announcements.sql</b> in Supabase, SQL Editor. Then refresh this page.</p></div>`;
     return `<div class="bar"><h2 class="grow">Announcements</h2><button class="pri" data-ann="new">New announcement</button></div>
-    <p class="muted">People see it at the top of their home page when they open the app.</p>
+    <p class="lead">People see it at the top of their home page when they open the app.</p>
     ${A.rows.map(r => `<div class="card ann"><div class="bar"><div class="grow"><span class="pill">To ${esc(sentTo(r))}</span> <span class="muted">${esc(when(r.created_at))}</span></div><button class="sm dang" data-ann="del" data-id="${esc(r.id)}">Delete</button></div>${text(r)}</div>`).join('') || '<div class="empty">Nothing sent yet.</div>'}`;
   }
   const button = () => A.ready && isP() ? '<button class="pri" data-ann="new">New announcement</button>' : '';

@@ -26,7 +26,7 @@ let ann = null;            // announcements (announcements.js)
 let me = null;             // profile row of the signed-in person
 let ui = {};               // remembered choices
 let route = '';
-const D = { teachers: [], classes: [], students: [], profiles: [], links: [], lessons: {}, awards: {}, recent: [], off: [5], holidays: [], wall: {}, notes: {}, latestNote: {}, feedback: [] };
+const D = { teachers: [], classes: [], students: [], profiles: [], links: [], lessons: {}, awards: {}, recent: [], off: [5], holidays: [], doneToday: [], wall: {}, notes: {}, latestNote: {}, feedback: [] };
 const demoTag = x => x && x.is_demo ? ' <span class="pill demo">Demo</span>' : '';
 const cls = id => D.classes.find(c => c.id === id);
 const tch = id => D.teachers.find(t => t.id === id);
@@ -62,6 +62,7 @@ async function loadAll(){
     D.pwreq = (await sb.from('password_requests').select('*').is('done_at', null).order('created_at')).data || [];
   }
   await fees.load(); await ann.load();
+  if (!isS() && !isPa()) { const { data } = await sb.from('lessons').select('student_id').eq('lesson_date', today()); D.doneToday = (data || []).map(x => x.student_id); }
   if (!isS()) { const fb = await sb.from('feedback').select('*').order('created_at', { ascending:false }).limit(300); D.feedback = fb.error ? [] : fb.data; }
   if (isPa() && D.students.length) {
     const { data } = await sb.from('daily_notes').select('*').in('student_id', D.students.map(x => x.id)).order('note_date', { ascending:false }).limit(D.students.length * 3);
@@ -107,9 +108,27 @@ const nextGoal = n => NEXT.find(x => x > n) || n + 100;
 const flame = (sz=22) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" aria-hidden="true"><path fill="#e8710a" d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/><path fill="#ffc94a" d="M12 12c.5 2 2.5 2.8 2.5 5a2.5 2.5 0 0 1-5 0c0-1.3.8-2 1.5-2.6 0 .9.5 1.4 1 1.4 0-1.5-.5-2.6 0-3.8z"/></svg>`;
 const gcol = g => g >= 3.5 ? 'var(--g4)' : g >= 2.5 ? 'var(--g3)' : g >= 1.5 ? 'var(--g2)' : 'var(--g1)';
 const gword = g => g == null ? 'No data yet' : g >= 3.5 ? 'Excellent' : g >= 2.5 ? 'Good' : g >= 1.5 ? 'Average' : 'Needs help';
-function journey(done, cur){
-  return `<div class="journey" role="img" aria-label="${done} of 30 paras memorised">${Array.from({length:30}, (_,i) => `<i class="${i<done?'d':i+1===cur?'c':''}" title="Para ${i+1}"></i>`).join('')}</div>`;
+
+/* ---------- look: icons, initials, friendly dates and the rays ---------- */
+const IC = { overview:'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z', register:'M10 6h10M10 12h10M10 18h10M3.500 6l1.500 1.500L7.500 5M3.500 12l1.500 1.500 2.500-2.500M3.500 18l1.500 1.500 2.500-2.500',
+  students:'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-3.300 2.700-5.500 6-5.500s6 2.200 6 5.500M16 4.800a3.500 3.500 0 0 1 0 6.500M18 15c2 .8 3 2.500 3 5', classes:'M4 5a1 1 0 0 1 1-1h5v7H4zM14 4h5a1 1 0 0 1 1 1v6h-6zM4 15h6v5H5a1 1 0 0 1-1-1zM14 15h6v4a1 1 0 0 1-1 1h-5z',
+  teachers:'M3 9.500L12 5l9 4.500-9 4.500zM7 12v4.500c0 1.300 2.300 2.500 5 2.500s5-1.200 5-2.500V12M21 9.500V15', calendar:'M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 10.500h16M8 3.500V7M16 3.500V7', fees:'M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 7l11-3v3M20 11h-4a2 2 0 0 0 0 4h4',
+  feedback:'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.500 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', people:'M12 3.500l7 2.500v5.500c0 4.200-2.900 7.400-7 9-4.100-1.600-7-4.800-7-9V6zM9 12l2.200 2.200L15.200 10', announcements:'M4 10v4a1 1 0 0 0 1 1h3l8 4.500V4.500L8 9H5a1 1 0 0 0-1 1zM8 15l1 5h2.500M19 9.500a3.500 3.500 0 0 1 0 5', more:'M5 12h.01M12 12h.01M19 12h.01', quran:'M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13' };
+const ic = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
+const av = name => { const w = String(name || '?').replace(/^(qari|qaria|hafiz|hafiza|ustadha?|ustaad|ustad|mr|mrs|ms|maulana)\.?\s+/i, '').split(/\s+/), n = (w[0]?.[0] || '') + (w.length > 1 ? w[w.length-1][0] || '' : '');
+  return `<span class="av t${[...String(name)].reduce((a,c) => a + c.charCodeAt(0), 0) % 4}" aria-hidden="true">${esc(n.toUpperCase())}</span>`; };
+const nice = ds => { if (!/^\d{4}-\d\d-\d\d/.test(ds || '')) return ds || ''; const d = parseD(ds.slice(0,10)), n = Math.round((parseD(today()) - d) / 864e5);
+  return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year:'numeric' }) }); };
+const longDay = ds => ds ? parseD(ds.slice(0,10)).toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' }) : '';
+/* the rays of the logo: "done" of "total" are lit, "cur" is the one being worked on now */
+function rays(done, total, cur, big, small){
+  const n = total > 30 || total < 6 ? 30 : total, lit = total === n ? done : total ? Math.round(done / total * n) : 0, st = Math.PI / n, p = (r, a) => (200 - r * Math.cos(a)).toFixed(1) + ',' + (200 - r * Math.sin(a)).toFixed(1);
+  return `<div class="fan"><svg viewBox="0 0 400 200" aria-hidden="true">${Array.from({ length:n }, (_, i) => { const a = i * st + st * .14, b = (i + 1) * st - st * .14, m = (a + b) / 2, h = (b - a) / 2;
+    return `<polygon class="${i < lit ? 'd' : cur && i + 1 === cur && total === n ? 'c' : ''}" points="${p(122, m - h * .8)} ${p(198, a)} ${p(198, b)} ${p(122, m + h * .8)}"/>`; }).join('')}</svg><p><b>${big}</b>${small}</p></div>`;
 }
+const hello = () => `<h2>Assalamu alaikum${me.full_name ? ', ' + esc(String(me.full_name).split(' ').slice(0, isT() ? 3 : 1).join(' ')) : ''}</h2>`;
+const lessonText = x => [x.sabaqPara ? 'Para ' + esc(x.sabaqPara) : '', esc(x.sabaq || '')].filter(Boolean).join(' · ') || (x.status === 'absent' ? 'Absent' : x.status === 'leave' ? 'On leave' : 'Lesson recorded');
+
 /* ---------- remembered choices ---------- */
 let uiTimer = null;
 function setUi(k, v){ if (ui[k] === v || !me) return; ui[k] = v; try{ localStorage.setItem('zia-ui-'+me.id, JSON.stringify(ui)); }catch(e){} clearTimeout(uiTimer); uiTimer = setTimeout(saveUi, 1500); }
@@ -230,7 +249,7 @@ async function start(){
     $('#load').textContent = 'Loading your data…'; $('#load').hidden = false; $('#gateBox').innerHTML = '';
     await loadAll();
     const name = isS() ? (stu(me.student_id)?.name || me.full_name) : isT() ? (tch(me.teacher_id)?.name || me.full_name) : (me.full_name || me.email);
-    $('#whoName').textContent = name || '';
+    $('#whoName').textContent = name || ''; $('#whoAv').outerHTML = av(name).replace('<span', '<span id="whoAv"');
     $('#whoRole').textContent = isP() ? 'Principal' : isT() ? 'Teacher portal' : isPa() ? 'Parent portal' : 'Student portal';
     $('#splash').hidden = true; $('#app').hidden = false;
     const want = ui.route && allowed(ui.route) ? ui.route : home();
@@ -286,38 +305,45 @@ function allowed(r){
 
 /* ---------- views ---------- */
 function vOverview(){
-  const ids = myClassIds(), st = visibleStudents().filter(s => s.status === 'active'), cl = D.classes.filter(c => !ids || ids.includes(c.id));
-  const t = today(), todayN = D.recent.filter(x => x.date === t).length, pending = D.profiles.filter(p => p.role === 'pending').length;
-  return `<div class="bar"><h2 class="grow">${isP() ? 'Academy overview' : 'My classes'}</h2>${ann.button()}</div>
+  const ids = myClassIds(), st = visibleStudents().filter(s => s.status === 'active' && cls(s.class_id)), all = visibleStudents().filter(s => s.status === 'active'), cl = D.classes.filter(c => !ids || ids.includes(c.id));
+  const got = new Set(D.doneToday), n = st.filter(s => got.has(s.id)).length, pending = D.profiles.filter(p => p.role === 'pending').length, off = isOffDay(today());
+  const day = new Date().toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long' });
+  return `${cl.length ? `<section class="hero"><div>${hello()}<p class="hs">${day}. ${off ? 'No class today.' : n >= st.length && n ? 'Every lesson is recorded, alhamdulillah.' : `${st.length - n} student${st.length - n === 1 ? ' is' : 's are'} still to be recorded.`}</p><div class="hb"><button data-go="register">Open register</button>${ann.button()}</div></div>
+    ${rays(n, st.length, 0, `${n} of ${st.length}`, 'recorded today')}</section>` : `<div class="bar"><h2 class="grow">${isP() ? 'Overview' : 'Home'}</h2>${ann.button()}</div>`}
    ${ann.home()}
    ${isP() ? pwReqCard() : ''}
-   ${isP() && pending ? `<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><b>${pending} new account${pending>1?'s':''} waiting for approval.</b> <a href="#people">Review now</a></div>` : ''}
-   <div class="stats"><div class="stat"><b>${st.length}</b><span>${isP()?'Active students':'My students'}</span></div>
-   ${isP() ? `<div class="stat"><b>${D.teachers.filter(t=>t.active).length}</b><span>Teachers</span></div>` : ''}
-   <div class="stat"><b>${cl.length}</b><span>Classes</span></div><div class="stat"><b>${todayN}</b><span>Lessons logged today</span></div></div>
+   ${isP() && pending ? `<div class="alert"><b class="grow">${pending} new account${pending>1?'s are':' is'} waiting for your approval</b><button class="pri" data-go="people">Review</button></div>` : ''}
    ${isP() && !D.students.length ? `<div class="empty"><h3>Start here</h3><p>1. Add teachers. 2. Make classes and give each a teacher. 3. Add students and put them in classes. 4. Give each teacher a username and password in their teacher record (press Edit).</p><button class="pri" data-go="teachers">Go to teachers</button></div>` : ''}
    ${isT() && !cl.length ? '<div class="empty">No class is given to you yet. Ask the principal.</div>' : ''}
-   <h3 style="margin-top:22px">Classes</h3>
-   ${!isS() && cl.length ? `<div class="card" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div class="grow" style="flex:1"><b>Today's register</b><br><span class="muted">${D.recent.filter(x => x.date === today()).length} entries so far today. Fill in the whole class in one screen.</span></div><button class="pri" data-go="register">Open register</button></div>` : ''}
-   <div class="grid">${cl.map(c => `<div class="card"><h3>${esc(c.name)}${demoTag(c)}</h3><div class="muted">Teacher: ${esc(tch(c.teacher_id)?.name || 'Not set')}</div><div class="muted">${esc(c.timing||'')}</div><p><span class="pill">${studentsIn(c.id).length} students</span></p>
-     ${isT() ? studentsIn(c.id).map(s => `<div><a href="#s-${esc(s.id)}">${esc(s.name)}</a></div>`).join('') : ''}</div>`).join('') || '<p class="muted">No classes yet.</p>'}</div>
-   <h3 style="margin-top:22px">Latest lessons</h3>
-   ${D.recent.length ? `<table class="stack"><thead><tr><th>Date</th><th>Student</th><th>Sabaq</th><th>Mistakes</th></tr></thead><tbody>${D.recent.slice(0,10).map(r => `<tr class="click" data-go="s-${esc(r.student_id)}"><td>${esc(r.date)}</td><td>${esc(stu(r.student_id)?.name||'')}</td><td>${r.sabaqPara?'Para '+esc(r.sabaqPara)+' · ':''}${esc(r.sabaq||'')} ${r.lines?'('+esc(r.lines)+' lines)':''}</td><td>${esc(r.mistakes ?? '–')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No lessons logged yet.</p>'}`;
+   ${isP() && D.students.length ? `<div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="stat"><b>${all.length}</b><span>Students</span></div><div class="stat"><b>${D.teachers.filter(t=>t.active).length}</b><span>Teachers</span></div><div class="stat"><b>${cl.length}</b><span>Classes</span></div></div>` : ''}
+   ${cl.length ? `<h3 class="sec">Classes</h3>` : ''}
+   <div class="grid">${cl.map(c => { const k = studentsIn(c.id).filter(s => s.status === 'active'), d = k.filter(s => got.has(s.id)).length; return `<div class="card cls"><div><h3 style="margin:0 0 2px">${esc(c.name)}${demoTag(c)}</h3><div class="muted">${isP() ? esc(tch(c.teacher_id)?.name || 'No teacher yet') + '<br>' : ''}${esc(c.timing||'')}</div></div>
+     ${isP() ? `<div class="avs" style="margin-top:6px">${k.slice(0,6).map(s => av(s.name)).join('')}${k.length > 6 ? `<span class="av">+${k.length - 6}</span>` : ''}</div>` : ''}
+     <div style="margin-top:auto"><div class="muted" style="font-size:14px;margin-bottom:6px">${k.length ? `${d} of ${k.length} recorded today` : 'No students yet'}</div><div class="track"><i style="width:${k.length ? d/k.length*100 : 0}%"></i></div></div></div>`; }).join('')}</div>
+   ${isT() && st.length ? `<h3 class="sec">My students</h3><div class="list">${st.sort(byName).map(studentItem).join('')}</div>` : ''}
+   <h3 class="sec">Latest lessons</h3>
+   ${D.recent.length ? `<div class="list">${D.recent.slice(0,8).map(r => { const n = stu(r.student_id)?.name || ''; return `<a class="item" href="#s-${esc(r.student_id)}">${av(n)}<div class="main"><b>${esc(n)}</b><span>${lessonText(r)}</span></div><div class="side"><b>${r.lines ? esc(r.lines) + ' lines' : '–'}</b>${r.mistakes != null ? esc(r.mistakes) + (+r.mistakes === 1 ? ' mistake · ' : ' mistakes · ') : ''}${esc(nice(r.date))}</div></a>`; }).join('')}</div>` : '<div class="empty">No lessons logged yet.</div>'}`;
+}
+/* one student in a list */
+function studentItem(s){
+  const p = +s.paras_done || 0, login = isP() && loginOfStudent(s.id);
+  return `<a class="item" href="#s-${esc(s.id)}">${av(s.name)}<div class="main"><b>${esc(s.name)}</b>${demoTag(s)}${s.status!=='active'?' <span class="pill">'+esc(s.status)+'</span>':''}<span>${[esc(cls(s.class_id)?.name || 'No class yet'), s.father_name ? 'Father: ' + esc(s.father_name) : '', s.age ? 'Age ' + esc(s.age) : ''].filter(Boolean).join(' · ')}</span></div>
+    ${isP() ? `<div class="side hidem">${login ? 'Login<b>' + esc(login) + '</b>' : 'No login yet'}</div>` : ''}<div class="prg"><b>${p}</b> of 30<span class="hidem"> paras</span><div class="track"><i style="width:${p/30*100}%"></i></div></div></a>`;
 }
 function vStudents(){
   const qx = (ui.q||'').toLowerCase(), ids = myClassIds();
   const fc = ui.c && (ui.c === 'none' || cls(ui.c)) ? ui.c : '', fs = ui.st || 'active';
   const st = visibleStudents().sort(byName).filter(s => (fs === 'all' || s.status === fs) && (!qx || (s.name+' '+(s.father_name||'')).toLowerCase().includes(qx)) && (!fc || (fc === 'none' ? !cls(s.class_id) : s.class_id === fc)));
   return `<div class="bar"><h2 class="grow">${isP() ? 'Students' : 'My students'}</h2>${isP() ? '<button class="pri" data-a="addStudent">Add student</button>' : ''}</div>
-  <div class="bar"><input id="q" placeholder="Search by name or father's name" value="${esc(ui.q||'')}" style="flex:2">
-  <select id="fc" style="flex:1"><option value="">All ${isP()?'':'my '}classes</option>${D.classes.filter(c => !ids || ids.includes(c.id)).map(c => `<option value="${esc(c.id)}" ${fc===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}${isP() ? `<option value="none" ${fc==='none'?'selected':''}>No class yet</option>` : ''}</select>
-  <select id="fs" style="flex:1">${[['active','Active'],['graduated','Graduated'],['left','Left'],['all','All']].filter(([v]) => isP() || v !== 'left').map(([v,t]) => `<option value="${v}" ${fs===v?'selected':''}>${t}</option>`).join('')}</select></div>
-  ${st.length ? `<table class="stack"><thead><tr><th>Name</th><th>Father's name</th><th>Age</th><th>Class</th><th>Paras done</th>${isP()?'<th>Login</th>':''}</tr></thead><tbody>${st.map(s => `<tr class="click" data-go="s-${esc(s.id)}"><td><b>${esc(s.name)}</b>${demoTag(s)}${s.status!=='active'?' <span class="pill">'+esc(s.status)+'</span>':''}</td><td>${esc(s.father_name)}</td><td>${esc(s.age ?? '')}</td><td>${esc(cls(s.class_id)?.name || '—')}</td><td>${esc(s.paras_done ?? 0)} / 30</td>${isP()?`<td>${esc(loginOfStudent(s.id) || '—')}</td>`:''}</tr>`).join('')}</tbody></table>` : `<div class="empty">No students here.</div>`}`;
+  <div class="find"><input id="q" type="search" aria-label="Search students" placeholder="Search by name or father's name" value="${esc(ui.q||'')}">
+  <select id="fc" aria-label="Class"><option value="">All ${isP()?'':'my '}classes</option>${D.classes.filter(c => !ids || ids.includes(c.id)).map(c => `<option value="${esc(c.id)}" ${fc===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}${isP() ? `<option value="none" ${fc==='none'?'selected':''}>No class yet</option>` : ''}</select>
+  <select id="fs" aria-label="Status">${[['active','Active'],['graduated','Graduated'],['left','Left'],['all','All']].filter(([v]) => isP() || v !== 'left').map(([v,t]) => `<option value="${v}" ${fs===v?'selected':''}>${t}</option>`).join('')}</select></div>
+  ${st.length ? `<div class="list">${st.map(studentItem).join('')}</div>` : `<div class="empty">No students here.</div>`}`;
 }
 function vTeachers(){
   return `<div class="bar"><h2 class="grow">Teachers</h2><button class="pri" data-a="addTeacher">Add teacher</button></div>
-  <p class="muted">To let a teacher sign in, press <b>Edit</b> and give them a username and password. They don't need an email.</p>
-  ${D.teachers.length ? `<table class="stack"><thead><tr><th>Name</th><th>Teaches</th><th>Phone</th><th>Classes</th><th>Sign-in</th><th></th></tr></thead><tbody>${D.teachers.map(x => `<tr><td><b>${esc(x.name)}</b>${demoTag(x)}${x.active?'':' <span class="pill">inactive</span>'}</td><td>${esc(x.subject||'')}</td><td>${esc(x.phone||'')}</td><td>${esc(D.classes.filter(c => c.teacher_id === x.id).map(c => c.name).join(', ') || '—')}</td><td>${(() => { const a = D.profiles.find(p => p.role==='teacher' && p.teacher_id===x.id); return a ? esc(a.username || a.email) : '<span class="muted">No login yet</span>'; })()}</td><td><button class="sm" data-a="editTeacher" data-id="${esc(x.id)}">Edit</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No teachers yet.</div>'}`;
+  <p class="lead">To let a teacher sign in, press <b>Edit</b> and give them a username and password. They don't need an email.</p>
+  ${D.teachers.length ? `<div class="list">${D.teachers.map(x => { const acc = D.profiles.find(p => p.role==='teacher' && p.teacher_id===x.id); return `<div class="item">${av(x.name)}<div class="main"><b>${esc(x.name)}</b>${demoTag(x)}${x.active?'':' <span class="pill">inactive</span>'}<span>${[esc(x.subject||''), esc(D.classes.filter(c => c.teacher_id === x.id).map(c => c.name).join(', ') || 'No class yet'), esc(x.phone||'')].filter(Boolean).join(' · ')}</span><span>${acc ? 'Signs in as ' + esc(acc.username || acc.email) : 'No login yet'}</span></div><button class="sm" data-a="editTeacher" data-id="${esc(x.id)}">Edit</button></div>`; }).join('')}</div>` : '<div class="empty">No teachers yet.</div>'}`;
 }
 function vClasses(){
   const opts = sel => `<option value="">No class</option>` + D.classes.map(c => `<option value="${esc(c.id)}" ${sel===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
@@ -326,7 +352,7 @@ function vClasses(){
     ${cid ? `<div class="row"><button class="sm" data-a="editClass" data-id="${esc(cid)}">Edit class</button></div>` : ''}</div>`;
   const active = D.students.filter(s => s.status === 'active'), un = active.filter(s => !cls(s.class_id)).sort(byName);
   return `<div class="bar"><h2 class="grow">Classes</h2><button class="pri" data-a="addClass">Add class</button></div>
-  <p class="muted">Principal's desk: change the class next to a student's name to move them.</p>
+  <p class="lead">Change the class next to a student's name to move them.</p>
   <div class="grid">${un.length ? card('Not in a class yet','Assign these students',un,null) : ''}${D.classes.map(c => card(esc(c.name) + demoTag(c), 'Teacher: '+esc(tch(c.teacher_id)?.name || 'Not set')+(c.timing?' · '+esc(c.timing):''), active.filter(s => s.class_id === c.id).sort(byName), c.id)).join('')}</div>
   ${!D.classes.length ? '<div class="empty" style="margin-top:14px">No classes yet. Press “Add class”.</div>' : ''}`;
 }
@@ -336,7 +362,7 @@ function pwReqCard(){
   const open_ = (D.pwreq || []).filter(r => !r.done_at).map(r => ({ r, p: D.profiles.find(x => x.id === r.profile_id) })).filter(x => x.p);
   if (!open_.length) return '';
   return `<div class="card pwreq" style="margin-bottom:16px;border-color:var(--gold)"><b>${open_.length === 1 ? '1 person forgot their password' : open_.length + ' people forgot their password'}</b>
-   ${open_.map(({ r, p }) => `<div class="row"><span><b>${esc(pwWho(p) || '')}</b> <span class="muted">(${p.role === 'student' ? 'student' : 'teacher'}, username ${esc(p.username || '')}) · asked ${esc(String(r.created_at).slice(0,10))}</span></span>
+   ${open_.map(({ r, p }) => `<div class="row"><span><b>${esc(pwWho(p) || '')}</b> <span class="muted">(${p.role === 'student' ? 'student' : 'teacher'}, username ${esc(p.username || '')}) · asked ${esc(nice(String(r.created_at).slice(0,10)))}</span></span>
      <span><button class="sm pri" data-a="pwReset" data-id="${esc(p.id)}">Set new ${p.role === 'student' ? 'PIN' : 'password'}</button> <button class="sm" data-a="pwDone" data-id="${esc(r.id)}">Dismiss</button></span></div>`).join('')}</div>`;
 }
 function pwResetForm(pid){
@@ -356,17 +382,17 @@ function vPeople(){
   const linked = p => p.role === 'teacher' ? (tch(p.teacher_id)?.name || 'No teacher record') : p.role === 'parent' ? (D.links.filter(l => l.parent_id === p.id).map(l => stu(l.student_id)?.name).filter(Boolean).join(', ') || 'No children linked') : '';
   return `<div class="bar"><h2 class="grow">Accounts</h2></div>
   ${pwReqCard()}
-  <p class="muted">Teachers and parents make their own accounts. Approve them here and link them to a teacher record or to their children. Student logins are made from each student's Edit form.</p>
-  ${strays.length ? `<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><b>${strays.length} student login${strays.length>1?'s are':' is'} not linked to a student:</b> ${strays.map(p => esc((p.email||'').split('@')[0])).join(', ')}.<br>To fix: open that student's Edit form, type the same username and a PIN, and press Save.</div>` : ''}
-  ${rows.length ? `<table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked to</th><th></th></tr></thead><tbody>${rows.map(p => `<tr><td><b>${esc(p.full_name||'—')}</b></td><td>${esc(p.email||'')}</td><td>${p.role==='pending'?'<span class="badge">Waiting</span>':esc(ROLE[p.role]||p.role)}</td><td>${esc(linked(p))}</td><td><button class="sm ${p.role==='pending'?'pri':''}" data-a="editPerson" data-id="${esc(p.id)}">${p.role==='pending'?'Approve':'Edit'}</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No other accounts yet. Share the app link with your teachers and ask them to create an account.</div>'}`;
+  <p class="lead">Teachers and parents make their own accounts. Approve them here and link them to a teacher record or to their children. Student logins are made from each student's Edit form.</p>
+  ${strays.length ? `<div class="alert"><div class="grow"><b>${strays.length} student login${strays.length>1?'s are':' is'} not linked to a student:</b> ${strays.map(p => esc((p.email||'').split('@')[0])).join(', ')}.<br>To fix: open that student's Edit form, type the same username and a PIN, and press Save.</div></div>` : ''}
+  ${rows.length ? `<div class="list">${rows.map(p => `<div class="item">${av(p.full_name || p.email)}<div class="main"><b>${esc(p.full_name||'No name')}</b> ${p.role==='pending'?'<span class="pill demo">Waiting</span>':`<span class="pill">${esc(ROLE[p.role]||p.role)}</span>`}<span>${esc(p.email||'')}</span>${linked(p) ? `<span>${esc(linked(p))}</span>` : ''}</div><button class="sm ${p.role==='pending'?'pri':''}" data-a="editPerson" data-id="${esc(p.id)}">${p.role==='pending'?'Approve':'Edit'}</button></div>`).join('')}</div>` : '<div class="empty">No other accounts yet. Share the app link with your teachers and ask them to create an account.</div>'}`;
 }
 function vKids(){
   const kids = D.students.sort(byName);
   return `<div class="bar"><h2 class="grow">My children</h2>${fees.ready() && kids.length ? '<button class="pri" data-fee="send">Send fee</button>' : ''}<button data-a="feedback">Send feedback</button></div>
   ${ann.home()}
   ${fees.reminder()}
-  ${kids.length ? `<div class="grid">${kids.map(s => `<div class="card click" data-go="s-${esc(s.id)}" style="cursor:pointer"><h3>${esc(s.name)}</h3><div class="muted">${esc(cls(s.class_id)?.name || '')}</div><p class="big"><b>${esc(s.paras_done||0)}</b> of 30 paras</p>${journey(+s.paras_done||0, 0)}${D.latestNote[s.id] ? `<div class="note1 ${D.latestNote[s.id].note_date === today() ? 'today' : ''}" style="margin-top:12px"><span class="nd">Teacher's note · ${D.latestNote[s.id].note_date === today() ? 'Today' : esc(D.latestNote[s.id].note_date)}</span><p>${esc(D.latestNote[s.id].note)}</p></div>` : ''}<p style="margin:10px 0 0"><span class="btn" style="display:inline-flex;align-items:center">Open progress →</span></p></div>`).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
-  ${D.feedback.length ? `<h3 style="margin-top:22px">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
+  ${kids.length ? `<div class="duo">${kids.map(s => { const n = D.latestNote[s.id], p = +s.paras_done || 0; return `<a class="card kid" href="#s-${esc(s.id)}"><div class="hero"><div><h2>${esc(s.name)}</h2><p class="hs" style="margin-inline:auto">${esc(cls(s.class_id)?.name || '')}</p></div>${rays(p, 30, p + 1, p, 'of 30 paras')}</div><div class="in">${n ? `<div class="note1 ${n.note_date === today() ? 'today' : ''}"><span class="nd">Teacher's note · ${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>` : '<p class="muted" style="margin:0">No notes from the teacher yet.</p>'}<span class="go">See ${esc((s.name||'').split(' ')[0])}'s progress →</span></div></a>`; }).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
+  ${D.feedback.length ? `<h3 class="sec">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
 }
 function vStudent(id){
   const s = stu(id);
@@ -378,58 +404,55 @@ function vStudent(id){
   const lines = pres.reduce((a,x) => a + (num(x.lines)||0), 0), done = +s.paras_done || 0, cur = last?.sabaqPara ? +last.sabaqPara : done + 1;
   const r10 = pres.slice(-10), canLog = isP() || isT(), st = streaks(r, s.admission_on), goal = nextGoal(st.cur);
   const first = (s.name||'').split(' ')[0];
-  const back = isS() ? '' : isPa() ? '<p><a href="#kids">← My children</a></p>' : '<p><a href="#students">← All students</a></p>';
   // last 30 days strip
   const days = []; for (let k = 29; k >= 0; k--) { const ds = ymd(new Date(Date.now() - k*864e5)); const x = r.find(y => y.date === ds); days.push([ds, x ? x.status : isOffDay(ds) ? 'off' : ds === today() ? 'today' : 'none']); }
   const cnt = k => days.filter(d => d[1] === k).length;
   const wall = Array.isArray(D.wall[s.class_id]) ? D.wall[s.class_id] : [];
   const maxL = Math.max(1, ...wall.map(w => +w.lines_30 || 0));
-  return `${back}
-  <div class="bar"><h2 class="grow">${isS() ? 'Assalamu alaikum, '+esc(first) : esc(s.name)}${demoTag(s)}</h2>${isP() ? `<button data-a="editStudent" data-id="${esc(id)}">Edit details</button>` : ''}${canLog ? `<button data-a="paras" data-id="${esc(id)}">Update paras</button><button class="pri" data-a="addRecord" data-id="${esc(id)}">Log today's lesson</button>` : ''}</div>
-  ${isS() ? ann.home() : ''}
-  ${fees.reminder(id)}
-  <div class="hero">
-   <div class="card"><h3>Quran journey</h3><p class="big"><b>${done}</b> of 30 paras memorised <span class="muted">(${Math.round(done/30*100)}%)</span></p>
-    ${journey(done, cur)}<div class="key" style="margin-top:8px"><span><i style="background:var(--green)"></i>Memorised</span><span><i style="background:var(--gold)"></i>Working on now</span></div></div>
-   <div class="card streak"><h3>Streak</h3><div class="flame">${flame(44)}<b>${st.cur}</b><span>day${st.cur===1?'':'s'} in a row</span></div>
-    <div class="track"><i style="width:${Math.min(100, st.cur/goal*100)}%"></i></div><p class="muted" style="margin:6px 0 0">${goal - st.cur} more to reach ${goal}. Best ever: ${st.best}.</p>
-    <p class="note">Weekly off days, holidays and approved leave don't break the streak.</p>
-    ${st.cur >= 3 ? `<button class="sm" data-a="shareStreak" data-id="${esc(id)}">Share this streak</button>` : ''}</div>
-  </div>
-  ${summaryCard(s, r)}
-  ${isS() ? '' : notesCard(id)}
-  ${fees.card(id)}
-  ${quranOn() ? mz.card(id) : ''}
-  <div class="prof" style="margin-top:16px">
-   ${lessonsCard(r)}
-   ${progressCard(s, r)}
-  </div>
-  <div class="card" style="margin-top:16px"><h3>Attendance, last 30 days</h3>
-   <div class="strip">${days.map(([ds,k]) => `<i class="k-${k}" title="${esc(ds)}: ${k==='none'?'nothing recorded':k==='off'?'no class':k}"></i>`).join('')}</div>
-   <div class="key" style="margin-top:8px"><span><i class="k-present"></i>Came (${cnt('present')})</span><span><i class="k-leave"></i>Leave (${cnt('leave')})</span><span><i class="k-absent"></i>Absent (${cnt('absent')})</span><span><i class="k-off"></i>No class</span><span><i class="k-none"></i>Not recorded</span></div></div>
-  <div class="prof" style="margin-top:16px">
-   <div class="card"><div class="bar" style="margin:0"><h3 class="grow" style="margin:0">Awards and milestones</h3>${canLog ? `<button class="sm pri" data-a="addAward" data-id="${esc(id)}">Add award</button>` : ''}</div>
-    ${aw.length ? aw.map(a => `<div class="award">${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : '<span class="medal">★</span>'}<div class="grow"><b>${esc(a.title)}</b><br><span class="muted">${esc(a.awarded_on)}${a.para?' · Para '+esc(a.para):''}</span></div>
+  const T = [['progress','Progress'],['lessons','Lessons'],['awards','Awards'], ...(isS() ? [] : [['notes','Notes']]), ...(isS() || isPa() ? [['fees','Fees']] : [])], tab = T.some(t => t[0] === ui.stab) ? ui.stab : 'progress';
+  const note = !isS() && (D.notes[id] || [])[0];
+  const panes = {
+   progress: () => `<div class="stackv">${summaryCard(s, r)}
+    ${note ? `<div class="note1 ${note.note_date === today() ? 'today' : ''}" style="margin:0"><span class="nd">Teacher's note · ${esc(nice(note.note_date))}</span><p>${esc(note.note)}</p></div>` : ''}
+    ${quranOn() ? mz.card(id) : ''}
+    <div class="prof">${progressCard(s, r)}
+    ${lessonsCard(r)}</div></div>`,
+   lessons: () => `<div class="stackv"><div class="card"><h3>Attendance, last 30 days</h3>
+   <div class="strip">${days.map(([ds,k]) => `<i class="k-${k}" title="${esc(nice(ds))}: ${k==='none'?'nothing recorded':k==='off'?'no class':k}"></i>`).join('')}</div>
+   <div class="key"><span><i class="k-present"></i>Came (${cnt('present')})</span><span><i class="k-leave"></i>Leave (${cnt('leave')})</span><span><i class="k-absent"></i>Absent (${cnt('absent')})</span><span><i class="k-off"></i>No class</span><span><i class="k-none"></i>Not recorded</span></div></div>
+  ${r.length ? `<div class="scroll"><table class="stack rec"><thead><tr><th>Date</th><th>Sabqi</th><th>Sabaq</th><th>Manzil</th><th>Tarjama</th><th>Calligraphy</th><th>Mistakes</th><th>Remarks</th>${canLog?'<th></th>':''}</tr></thead><tbody>${r.slice().reverse().slice(0, SHOWALL.has(id) ? 1e9 : 20).map(x => x.status !== 'present' ? `<tr><td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Lesson" colspan="6"><span class="pill st-${esc(x.status)}">${x.status==='leave'?'On leave':x.status==='absent'?'Absent':'Holiday'}</span></td><td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>` : `<tr>
+   <td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Sabqi">${esc(x.sabqi||'')}<br><span class="muted">${gtxt(x.sabqiGrade)}</span></td>
+   <td data-l="Sabaq">${x.sabaqPara?'Para '+esc(x.sabaqPara)+' ':''}${esc(x.sabaq||'')}${x.lines?'<br><span class="muted">'+esc(x.lines)+' lines · '+gtxt(x.sabaqGrade)+'</span>':''}</td>
+   <td data-l="Manzil">${esc(x.manzil||'')}<br><span class="muted">${gtxt(x.manzilGrade)}</span></td><td data-l="Tarjama">${esc(x.tarjama||'')}<br><span class="muted">${gtxt(x.tarjamaGrade)}</span></td>
+   <td data-l="Calligraphy">${x.writingDone ? '✓ ' + gtxt(x.writingGrade) : x.writingDone === false ? 'Not done' : '–'}</td>
+   <td data-l="Mistakes">${esc(x.mistakes ?? '')}${x.atkan?'<br><span class="muted">'+esc(x.atkan)+' stops</span>':''}</td>
+   <td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>`).join('')}</tbody></table></div>` : `<div class="empty">No lessons yet.</div>`}
+  ${r.length > 20 && !SHOWALL.has(id) ? `<p><button data-a="showAll" data-id="${esc(id)}">Show all ${r.length} days</button></p>` : ''}</div>`,
+   awards: () => `<div class="prof">
+   <div class="card"><div class="bar" style="margin:0 0 6px"><h3 class="grow" style="margin:0">Awards and milestones</h3>${canLog ? `<button class="sm pri" data-a="addAward" data-id="${esc(id)}">Add award</button>` : ''}</div>
+    ${aw.length ? aw.map(a => `<div class="award">${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : '<span class="medal">★</span>'}<div class="grow"><b>${esc(a.title)}</b><br><span class="muted">${esc(nice(a.awarded_on))}${a.para?' · Para '+esc(a.para):''}</span></div>
       <button class="sm" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Share</button>${canLog ? `<button class="sm" data-a="editAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div>`).join('') : '<p class="muted">No awards yet.</p>'}</div>
    <div class="card"><h3>${esc(c?.name || 'Class')} star wall</h3><p class="muted" style="margin-top:-6px">New lines in the last 30 days. Everyone is cheering for each other.</p>
     ${wall.length ? wall.slice().sort((a,b) => b.lines_30 - a.lines_30).map(w => `<div class="wallrow ${w.is_me || (!isS() && w.first_name === first) ? 'me' : ''}"><span class="wn">${esc(w.first_name)}</span><div class="track"><i style="width:${(+w.lines_30||0)/maxL*100}%"></i></div><span class="wv">${esc(w.lines_30)}${+w.awards_30 ? ' ★'.repeat(Math.min(3, +w.awards_30)) : ''}</span></div>`).join('') : '<p class="muted">Shows once the class has lessons logged.</p>'}</div>
-  </div>
-  <h3 style="margin-top:22px">Lesson record</h3>
-  ${r.length ? `<div class="scroll"><table><thead><tr><th>Date</th><th>Sabqi</th><th>Sabaq</th><th>Manzil</th><th>Tarjama</th><th>Writing</th><th>Mistakes</th><th>Remarks</th>${canLog?'<th></th>':''}</tr></thead><tbody>${r.slice().reverse().slice(0, SHOWALL.has(id) ? 1e9 : 20).map(x => x.status !== 'present' ? `<tr><td>${esc(x.date)}</td><td colspan="6"><span class="pill st-${esc(x.status)}">${x.status==='leave'?'On leave':x.status==='absent'?'Absent':'Holiday'}</span></td><td>${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>` : `<tr>
-   <td>${esc(x.date)}</td><td>${esc(x.sabqi||'')}<br><span class="muted">${gtxt(x.sabqiGrade)}</span></td>
-   <td>${x.sabaqPara?'Para '+esc(x.sabaqPara)+' ':''}${esc(x.sabaq||'')}${x.lines?'<br><span class="muted">'+esc(x.lines)+' lines · '+gtxt(x.sabaqGrade)+'</span>':''}</td>
-   <td>${esc(x.manzil||'')}<br><span class="muted">${gtxt(x.manzilGrade)}</span></td><td>${esc(x.tarjama||'')}<br><span class="muted">${gtxt(x.tarjamaGrade)}</span></td>
-   <td>${x.writingDone ? '✓ ' + gtxt(x.writingGrade) : x.writingDone === false ? 'Not done' : '–'}</td>
-   <td>${esc(x.mistakes ?? '')}${x.atkan?'<br><span class="muted">'+esc(x.atkan)+' stops</span>':''}</td>
-   <td>${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>`).join('')}</tbody></table></div>` : `<div class="empty">No lessons yet.</div>`}
-  ${r.length > 20 && !SHOWALL.has(id) ? `<p><button data-a="showAll" data-id="${esc(id)}">Show all ${r.length} days</button></p>` : ''}`;
+  </div>`,
+   notes: () => notesCard(id),
+   fees: () => fees.card(id) || '<div class="empty">Fees could not be loaded. Please try again later.</div>',
+  };
+  return `${isS() ? '' : `<div class="bar sbar"><a class="back grow" href="#${isPa() ? 'kids' : 'students'}">← ${isPa() ? 'My children' : 'All students'}</a>${isP() ? `<button data-a="editStudent" data-id="${esc(id)}">Edit details</button>` : ''}${canLog ? `<button data-a="paras" data-id="${esc(id)}">Update paras</button><button class="pri" data-a="addRecord" data-id="${esc(id)}">Log today's lesson</button>` : ''}</div>`}
+  <section class="hero"><div><h2>${isS() ? 'Assalamu alaikum, '+esc(first) : esc(s.name)}</h2><p class="hs">${[esc(c?.name || ''), esc(tch(c?.teacher_id)?.name || '')].filter(Boolean).join(' · ')}${demoTag(s)}</p>
+    <div class="streak">${flame(44)}<div><b>${st.cur} day${st.cur===1?'':'s'} in a row</b><div class="track"><i style="width:${Math.min(100, st.cur/goal*100)}%"></i></div><small>${goal - st.cur} more to reach ${goal}. Best ever: ${st.best}.</small></div></div>
+    ${st.cur >= 3 ? `<button class="sm ghost" data-a="shareStreak" data-id="${esc(id)}">Share this streak</button>` : ''}</div>
+   ${rays(done, 30, cur, done, `of 30 paras memorised${cur > done && cur <= 30 ? `<br>Now on Para ${cur}` : ''}`)}</section>
+  ${isS() ? ann.home() : ''}
+  ${fees.reminder(id)}
+  <div class="seg" role="group" aria-label="Sections">${T.map(([v,t]) => `<button class="${tab===v?'on':''}" aria-pressed="${tab===v}" data-a="stab" data-v="${v}">${t}</button>`).join('')}</div>
+  ${panes[tab]()}`;
 }
 const SHOWALL = new Set();
 
 /* ---------- choices of period (Day / Week / Month, Year / Month / Week) ---------- */
 const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, t]) => `<button type="button" class="${cur === v ? 'on' : ''}" data-seg="${key}" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div>`;
 const addDays = (ds, n) => { const d = parseD(ds); d.setDate(d.getDate() + n); return ymd(d); };
-const nice = ds => parseD(ds).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /* One day's or one period's numbers, from the register (and the Quran pen marks
@@ -510,7 +533,7 @@ function summaryCard(s, r){
 }
 function summaryBody(s, mode, title, head, t, marks, x, first){
   const f = t ? focus(t, first) : [];
-  return `<div class="card sumcard" style="margin-top:16px"><h3>Summary</h3>${seg('sumMode', [['day','Day'],['week','Week'],['month','Month']], mode)}${title}
+  return `<div class="card sumcard"><h3>Summary</h3>${seg('sumMode', [['day','Day'],['week','Week'],['month','Month']], mode)}${title}
    <p class="summary">${head}</p>
    ${t ? `<div class="sumgrid">
      ${meterRow('Sabqi', 'revision of recent lessons' + (mode !== 'day' ? `, ${t.sabqiN} of ${t.n} days` : x?.sabqi ? ': ' + esc(x.sabqi) : ''), t.sabqi)}
@@ -584,9 +607,9 @@ function progressCard(s, r){
 function notesCard(id){
   const ns = D.notes[id] || [], t = today(), canW = isP() || isT(), todays = ns.find(n => n.note_date === t);
   const show = ns.slice(0, NOTESALL.has(id) ? 60 : 5);
-  return `<div class="card notes" style="margin-top:16px"><div class="bar" style="margin:0 0 6px"><h3 class="grow" style="margin:0">Teacher's daily notes</h3>${canW ? `<button class="sm pri" data-a="note" data-id="${esc(id)}">${todays ? "Edit today's note" : "Write today's note"}</button>` : ''}</div>
+  return `<div class="card notes"><div class="bar" style="margin:0 0 6px"><h3 class="grow" style="margin:0">Teacher's daily notes</h3>${canW ? `<button class="sm pri" data-a="note" data-id="${esc(id)}">${todays ? "Edit today's note" : "Write today's note"}</button>` : ''}</div>
    <p class="muted" style="margin:0 0 8px">For parents. Students don't see these notes.</p>
-   ${show.length ? show.map(n => `<div class="note1 ${n.note_date === t ? 'today' : ''}"><span class="nd">${n.note_date === t ? 'Today' : esc(n.note_date)}</span><p>${esc(n.note)}</p></div>`).join('') : '<p class="muted">No notes yet.</p>'}
+   ${show.length ? show.map(n => `<div class="note1 ${n.note_date === t ? 'today' : ''}"><span class="nd">${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>`).join('') : '<p class="muted">No notes yet.</p>'}
    ${ns.length > 5 && !NOTESALL.has(id) ? `<button class="sm" data-a="notesAll" data-id="${esc(id)}">Show older notes</button>` : ''}</div>`;
 }
 const NOTESALL = new Set();
@@ -633,7 +656,7 @@ function fbItem(f, opts = {}){
   const who = f.sender_id === me.id ? 'You' : (D.profiles.find(x => x.id === f.sender_id)?.full_name || (opts.parentLabel ? 'A parent' : 'Someone'));
   const to = f.audience === 'teacher' ? 'To ' + esc(tch(f.teacher_id)?.name || 'the teacher') + ' (principal can read)' : 'Private to the principal' + (f.teacher_id && isP() ? ' · about ' + esc(tch(f.teacher_id)?.name || 'a teacher') : '');
   const kid = f.student_id && stu(f.student_id) ? ' · about ' + esc(stu(f.student_id).name.split(' ')[0]) : '';
-  return `<div class="card fb ${isP() && !f.read_at ? 'unread' : ''} ${f.audience === 'principal' ? 'private' : ''}" style="margin-bottom:10px"><div class="bar" style="margin:0"><div class="grow"><b>${esc(who)}</b> ${f.rating ? `<span class="stars">${'★'.repeat(f.rating)}${'☆'.repeat(5-f.rating)}</span>` : ''}<br><span class="muted">${to}${kid} · ${esc(String(f.created_at).slice(0,10))}</span></div>
+  return `<div class="card fb ${isP() && !f.read_at ? 'unread' : ''} ${f.audience === 'principal' ? 'private' : ''}" style="margin-bottom:10px"><div class="bar" style="margin:0"><div class="grow"><b>${esc(who)}</b> ${f.rating ? `<span class="stars">${'★'.repeat(f.rating)}${'☆'.repeat(5-f.rating)}</span>` : ''}<br><span class="muted">${to}${kid} · ${esc(nice(String(f.created_at).slice(0,10)))}</span></div>
     ${isP() && !f.read_at ? `<button class="sm" data-a="fbRead" data-fid="${esc(f.id)}">Mark as read</button>` : ''}${isP() ? `<button class="sm dang" data-a="fbDel" data-fid="${esc(f.id)}">Delete</button>` : ''}</div><p style="margin:10px 0 0;white-space:pre-wrap">${esc(f.message)}</p></div>`;
 }
 function vFeedback(){
@@ -648,10 +671,10 @@ function vFeedback(){
   const rows = D.feedback.filter(f => (!ft || f.teacher_id === ft) && (!fa || (fa === 'private' ? f.audience === 'principal' : f.audience === 'teacher')));
   const rated = tid => { const a = D.feedback.filter(f => f.teacher_id === tid && f.rating).map(f => f.rating); return a.length ? a.reduce((x,y)=>x+y,0)/a.length : null; };
   return `<div class="bar"><h2 class="grow">Feedback</h2></div>
-  <p class="muted">You see everything. Teachers only see parents' messages sent to them, never the private ones.</p>
+  <p class="lead">You see everything. Teachers only see parents' messages sent to them, never the private ones.</p>
   <div class="grid" style="margin-bottom:16px">${D.teachers.filter(t => D.feedback.some(f => f.teacher_id === t.id && f.rating)).map(t => { const a = rated(t.id); return `<div class="card"><b>${esc(t.name)}</b>${demoTag(t)}<p class="big" style="margin:6px 0 0"><b>${a.toFixed(1)}</b> / 5 <span class="muted">parents' rating</span></p></div>`; }).join('')}</div>
-  <div class="bar"><select id="fbA" style="max-width:260px"><option value="">All messages</option><option value="teacher" ${fa==='teacher'?'selected':''}>Parents to teachers</option><option value="private" ${fa==='private'?'selected':''}>Private to me</option></select>
-   <select id="fbT" style="max-width:300px"><option value="">All teachers</option>${D.teachers.map(t => `<option value="${esc(t.id)}" ${ft===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
+  <div class="bar"><select id="fbA" aria-label="Kind of message" style="flex:1 1 150px;width:auto;max-width:260px"><option value="">All messages</option><option value="teacher" ${fa==='teacher'?'selected':''}>Parents to teachers</option><option value="private" ${fa==='private'?'selected':''}>Private to me</option></select>
+   <select id="fbT" aria-label="Teacher" style="flex:1 1 150px;width:auto;max-width:300px"><option value="">All teachers</option>${D.teachers.map(t => `<option value="${esc(t.id)}" ${ft===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
   ${rows.map(f => fbItem(f)).join('') || '<div class="empty">No feedback yet.</div>'}`;
 }
 
@@ -679,22 +702,23 @@ function vRegister(){
   }
   const chips = (sid, k, val) => `<div class="chips" role="group">${[4,3,2,1].map(g => `<button type="button" class="chip g${g} ${val===g?'on':''}" data-reg="${esc(sid)}" data-k="${k}" data-v="${g}" title="${GR[g]}">${GR[g]}</button>`).join('')}</div>`;
   const filled = kids.filter(k => REG.rows[k.id]?.id || REG.dirty.has(k.id)).length;
-  return `<div class="bar"><h2 class="grow">Class register</h2><button class="pri" id="regSave" ${regCount()?'':'disabled'}>Save ${regCount() || ''} ${regCount()===1?'student':'students'}</button></div>
-  <div class="bar"><select id="regClass" style="flex:2">${cl.map(c => `<option value="${esc(c.id)}" ${c.id===cid?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
-   <input id="regDate" type="date" value="${esc(date)}" max="${today()}" style="flex:1"><span class="muted">${filled} of ${kids.length} filled</span></div>
-  ${isOffDay(date) ? `<div class="card" style="margin-bottom:12px;border-color:var(--gold)">This day is a weekly off day or holiday. You can still record lessons if class was held.</div>` : ''}
-  <p class="muted">Tap to fill in. Nothing is saved until you press Save. Tap a grade again to clear it.</p>
+  return `<div class="bar"><h2 class="grow">Class register</h2></div>
+  <div class="bar" style="margin-bottom:12px"><select id="regClass" aria-label="Class" style="flex:2;max-width:380px">${cl.map(c => `<option value="${esc(c.id)}" ${c.id===cid?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+   <input id="regDate" type="date" value="${esc(date)}" max="${today()}" aria-label="Date" style="flex:1;max-width:200px"></div>
+  ${isOffDay(date) ? `<div class="alert">This day is a weekly off day or holiday. You can still record lessons if class was held.</div>` : ''}
+  <p class="muted" style="margin:0 0 16px">Tap to fill in, then press Save. Tap a grade again to clear it.</p>
   <div class="reg">${kids.map(k => { const x = REG.rows[k.id] || {}; const pres = (x.status || 'present') === 'present'; return `<div class="card regc ${REG.dirty.has(k.id)?'dirty':''} ${x.id&&!REG.dirty.has(k.id)?'saved':''}">
-   <div class="regh"><b>${esc(k.name)}</b>${demoTag(k)}<div class="chips">${[['present','Present'],['absent','Absent'],['leave','Leave']].map(([v,t]) => `<button type="button" class="chip st ${(x.status||'present')===v?'on':''}" data-reg="${esc(k.id)}" data-k="status" data-v="${v}">${t}</button>`).join('')}</div></div>
+   <div class="regh">${av(k.name)}<b>${esc(k.name)}${demoTag(k)}</b>${x.id && !REG.dirty.has(k.id) ? '<span class="ok">✓ Saved</span>' : ''}<div class="chips">${[['present','Present'],['absent','Absent'],['leave','Leave']].map(([v,t]) => `<button type="button" class="chip st ${(x.status||'present')===v?'on':''}" data-reg="${esc(k.id)}" data-k="status" data-v="${v}">${t}</button>`).join('')}</div></div>
    ${pres ? `<div class="regg">
-    <label>Sabqi${chips(k.id,'sabqiGrade',x.sabqiGrade)}</label>
-    <label>Sabaq<div class="rowin"><select data-regin="${esc(k.id)}" data-k="sabaqPara" aria-label="Para"><option value="">Para</option>${Array.from({length:30},(_,i)=>`<option value="${i+1}" ${+x.sabaqPara===i+1?'selected':''}>Para ${i+1}</option>`).join('')}</select><input type="number" min="0" inputmode="numeric" placeholder="Lines" value="${esc(x.lines??'')}" data-regin="${esc(k.id)}" data-k="lines" aria-label="Lines"></div>${chips(k.id,'sabaqGrade',x.sabaqGrade)}</label>
-    <label>Manzil${chips(k.id,'manzilGrade',x.manzilGrade)}</label>
-    <label>Tarjama${chips(k.id,'tarjamaGrade',x.tarjamaGrade)}</label>
-    <label>Calligraphy of sabaq<div class="chips"><button type="button" class="chip ${x.writingDone===true?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="true">Written ✓</button><button type="button" class="chip ${x.writingDone===false?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="false">Not done</button></div>${x.writingDone ? chips(k.id,'writingGrade',x.writingGrade) : ''}</label>
-    ${[['mistakes','Mistakes'],['atkan','Atkan (stops)'],['tajweed','Tajweed mistakes']].map(([f,t]) => `<label>${t}<div class="rowin"><button type="button" class="chip" data-step="${esc(k.id)}" data-f="${f}" data-d="-1" aria-label="One less">−</button><input type="number" min="0" inputmode="numeric" value="${esc(x[f]??'')}" data-regin="${esc(k.id)}" data-k="${f}" aria-label="${t}"><button type="button" class="chip" data-step="${esc(k.id)}" data-f="${f}" data-d="1" aria-label="One more">+</button></div></label>`).join('')}
+    <div class="f">Sabqi${chips(k.id,'sabqiGrade',x.sabqiGrade)}</div>
+    <div class="f">Sabaq<div class="rowin"><select data-regin="${esc(k.id)}" data-k="sabaqPara" aria-label="Para"><option value="">Para</option>${Array.from({length:30},(_,i)=>`<option value="${i+1}" ${+x.sabaqPara===i+1?'selected':''}>Para ${i+1}</option>`).join('')}</select><input type="number" min="0" inputmode="numeric" placeholder="Lines" value="${esc(x.lines??'')}" data-regin="${esc(k.id)}" data-k="lines" aria-label="Lines"></div>${chips(k.id,'sabaqGrade',x.sabaqGrade)}</div>
+    <div class="f">Manzil${chips(k.id,'manzilGrade',x.manzilGrade)}</div>
+    <div class="f">Tarjama${chips(k.id,'tarjamaGrade',x.tarjamaGrade)}</div>
+    <div class="f">Calligraphy of sabaq<div class="chips"><button type="button" class="chip ${x.writingDone===true?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="true">Written ✓</button><button type="button" class="chip ${x.writingDone===false?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="false">Not done</button></div>${x.writingDone ? chips(k.id,'writingGrade',x.writingGrade) : ''}</div>
+    ${[['mistakes','Mistakes'],['atkan','Atkan (stops)'],['tajweed','Tajweed mistakes']].map(([f,t]) => `<div class="f">${t}<div class="rowin"><button type="button" class="chip" data-step="${esc(k.id)}" data-f="${f}" data-d="-1" aria-label="One less">−</button><input type="number" min="0" inputmode="numeric" value="${esc(x[f]??'')}" data-regin="${esc(k.id)}" data-k="${f}" aria-label="${t}"><button type="button" class="chip" data-step="${esc(k.id)}" data-f="${f}" data-d="1" aria-label="One more">+</button></div></div>`).join('')}
    </div>` : ''}
-   <label class="regnote">Note for parents <span class="muted">(students don't see it)</span><input type="text" maxlength="2000" placeholder="Optional: how was today?" value="${esc(REG.notes?.[k.id] || '')}" data-regnote="${esc(k.id)}"></label></div>`; }).join('') || '<div class="empty">No active students in this class.</div>'}</div>`;
+   <label class="regnote">Note for parents <span class="muted">(students don't see it)</span><input type="text" maxlength="2000" placeholder="Optional: how was today?" value="${esc(REG.notes?.[k.id] || '')}" data-regnote="${esc(k.id)}"></label></div>`; }).join('') || '<div class="empty">No active students in this class.</div>'}</div>
+  <div class="savebar"><span><b>${filled} of ${kids.length}</b> <span class="muted">filled in</span></span><button class="pri" id="regSave" ${regCount()?'':'disabled'}>Save ${regCount() || ''} ${regCount()===1?'student':'students'}</button></div>`;
 }
 function regCount(){ return new Set([...REG.dirty, ...(REG.noteDirty || [])]).size; }
 async function saveRegister(){
@@ -715,7 +739,7 @@ function vCalendar(){
   <div class="prof"><div class="card"><h3>Weekly off days</h3><p class="muted">No class on these days. They never break a student's streak.</p>
    ${W.map((w,i) => `<label class="chk"><input type="checkbox" data-off="${i}" ${D.off.includes(i)?'checked':''}>${w}</label>`).join('')}</div>
   <div class="card"><div class="bar" style="margin:0 0 8px"><h3 class="grow" style="margin:0">Holidays</h3><button class="sm pri" data-a="addHoliday">Add holiday</button></div>
-   ${D.holidays.length ? D.holidays.map(h => `<div class="award"><div class="grow"><b>${esc(h.name)}</b><br><span class="muted">${esc(h.holiday_date)}</span></div><button class="sm dang" data-a="delHoliday" data-date="${esc(h.holiday_date)}">Remove</button></div>`).join('') : '<p class="muted">No holidays added. Add Eid, national holidays and academy breaks here.</p>'}</div></div>`;
+   ${D.holidays.length ? D.holidays.map(h => `<div class="award"><div class="grow"><b>${esc(h.name)}</b><br><span class="muted">${esc(nice(h.holiday_date))}</span></div><button class="sm dang" data-a="delHoliday" data-date="${esc(h.holiday_date)}">Remove</button></div>`).join('') : '<p class="muted">No holidays added. Add Eid, national holidays and academy breaks here.</p>'}</div></div>`;
 }
 
 const imgUrl = p => sb.storage.from('awards').getPublicUrl(p).data.publicUrl;
@@ -726,7 +750,7 @@ async function showShared(code){
   const { data } = await sb.rpc('get_shared_award', { code });
   const a = data && data[0];
   gate(a ? `<div class="login share"><span class="badge">Alzua-lil-ilm award</span><h2 style="margin-top:10px">${esc(a.title)}</h2>
-    ${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : ''}<p>Congratulations to <b>${esc(a.student_first_name)}</b>${a.para?' for completing Para '+esc(a.para):''}.</p><p class="muted">${esc(a.awarded_on)}</p>
+    ${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : ''}<p>Congratulations to <b>${esc(a.student_first_name)}</b>${a.para?' for completing Para '+esc(a.para):''}.</p><p class="muted">${esc(longDay(a.awarded_on))}</p>
     <button id="home">Open the academy app</button></div>` : `<div class="login"><h2>Award not found</h2><p>This link may have been turned off.</p><button id="home">Open the academy app</button></div>`);
   $('#home').onclick = () => { history.replaceState(null,'',location.pathname); start(); };
 }
@@ -741,17 +765,17 @@ function cardCanvas({ title, sub, name, date, kind }){
   g.restore();
   g.strokeStyle = '#f3c766'; g.lineWidth = 6; g.strokeRect(40, 40, 1000, 1000);
   if (LOGO) g.drawImage(LOGO, 390, 90, 300, 300);
-  g.textAlign = 'center'; g.fillStyle = '#f3c766'; g.font = '700 40px Figtree, sans-serif';
+  g.textAlign = 'center'; g.fillStyle = '#f3c766'; g.font = '700 40px Instrument Sans, sans-serif';
   g.fillText(kind === 'streak' ? 'STREAK' : 'AWARD', 540, 450);
   g.fillStyle = '#fff'; g.font = '700 84px Amiri, Georgia, serif';
   const words = String(title).split(' '); let line = '', y = 560; const lines = [];
   for (const w of words) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > 900) { lines.push(line); line = w; } else line = t; } lines.push(line);
   for (const l of lines.slice(0, 2)) { g.fillText(l, 540, y); y += 96; }
-  g.font = '400 46px Figtree, sans-serif'; g.fillStyle = '#e9f3ee';
+  g.font = '400 46px Instrument Sans, sans-serif'; g.fillStyle = '#e9f3ee';
   g.fillText(sub, 540, y + 20);
-  g.font = '700 64px Figtree, sans-serif'; g.fillStyle = '#fff'; g.fillText(name, 540, y + 120);
+  g.font = '700 64px Instrument Sans, sans-serif'; g.fillStyle = '#fff'; g.fillText(name, 540, y + 120);
   g.font = '700 44px Amiri, Georgia, serif'; g.fillStyle = '#f3c766'; g.fillText('Alzua-lil-ilm · Quran and hifz academy', 540, 980);
-  if (date) { g.font = '400 32px Figtree, sans-serif'; g.fillStyle = '#cfe3da'; g.fillText(date, 540, 1025); }
+  if (date) { g.font = '400 32px Instrument Sans, sans-serif'; g.fillStyle = '#cfe3da'; g.fillText(longDay(date), 540, 1025); }
   return cv;
 }
 function shareDialog({ title, sub, name, date, kind, link }){
@@ -924,17 +948,19 @@ function awardForm(sid, aid){
 
 /* ---------- routing and render ---------- */
 function navHtml(){
-  const items = isS() ? [['me','My progress']] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['fees','Fees'],['announcements','Announcements'],['feedback','Feedback'],['people','Accounts']] : [['overview','My classes'],['register','Register'],['students','My students'],['feedback','Messages']];
-  const cur = route.startsWith('q-') && isS() ? 'me' : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route;
-  return items.map(([h,t]) => `<a href="#${h}" class="${cur===h?'on':''}">${t}${h==='people'&&(D.profiles.some(p=>p.role==='pending')||(D.pwreq||[]).length)||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting()?' •':''}</a>`).join('');
+  const items = isS() ? [['me','My progress'], ...(quranOn() ? [['q-' + me.student_id,'Quran','quran']] : [])] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['fees','Fees'],['announcements','Announcements'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['feedback','Feedback'],['people','Accounts']] : [['overview','Home'],['register','Register'],['students','Students'],['feedback','Messages']];
+  const cur = isS() ? route : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route, many = items.length > 5;
+  const news = h => h==='people'&&(D.profiles.some(p=>p.role==='pending')||(D.pwreq||[]).length)||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting(), dot = '<i class="dot" role="img" aria-label="Something new"></i>';
+  return items.map(([h,t,i], n) => `<a href="#${esc(h)}" class="${cur===h?'on':''}${many && n > 3 ? ' x' : ''}"${cur===h?' aria-current="page"':''}>${ic(i || (h === 'me' || h === 'kids' ? 'overview' : h))}<span>${t}</span>${news(h) ? dot : ''}</a>`).join('')
+    + (many ? `<button type="button" id="more" class="${items.slice(4).some(x => x[0] === cur) ? 'on' : ''}">${ic('more')}<span>More</span>${items.slice(4).some(x => news(x[0])) ? dot : ''}</button>` : '');
 }
 function render(){
   if (!me) return;
   let h = location.hash.slice(1);
   if (!h || !allowed(h)) { h = home(); history.replaceState(null, '', '#' + h); }
-  route = h; setUi('route', h);
+  route = h; setUi('route', h); document.body.classList.toggle('reading', h.startsWith('q-'));
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
-  $('#nav').innerHTML = navHtml();
+  $('#nav').innerHTML = navHtml(); $('#nav').className = $('#nav').querySelectorAll('a').length < 2 ? 'one' : '';
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
   $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : h === 'announcements' ? ann.view() : vOverview();
   if (h.startsWith('q-')) mz.mount();
@@ -946,6 +972,8 @@ let lastHash = location.hash;
 addEventListener('hashchange', () => {
   if (lastHash === '#register' && location.hash !== '#register' && regCount() && !confirmLeave()) { history.replaceState(null, '', '#register'); return; }
   lastHash = location.hash; if (location.hash.startsWith('#award-')) { showShared(location.hash.slice(7)); return; } render(); scrollTo(0,0); });
+$('#nav').addEventListener('click', e => { if (e.target.closest('#more')) $('#nav').classList.toggle('open'); else if (e.target.closest('a') || e.target === $('#nav')) $('#nav').classList.remove('open'); });
+addEventListener('click', e => { if (!e.target.closest('#nav')) $('#nav').classList.remove('open'); });
 $('#main').addEventListener('click', async e => {
   const go = e.target.closest('[data-go]'); if (go) { location.hash = go.dataset.go; return; }
   const sg = e.target.closest('[data-seg]'); if (sg) { setUi(sg.dataset.seg, sg.dataset.v); render(); return; }
@@ -962,6 +990,7 @@ $('#main').addEventListener('click', async e => {
     shareDialog({ title: a.title, sub: a.para ? 'Para ' + a.para + ' memorised, alhamdulillah.' : 'Well done, keep it up!', name: (s.name||'').split(' ')[0], date: a.awarded_on, kind: a.kind, link: a.is_public ? shareUrl(a.share_code) : null }); return; }
   if (b.dataset.a === 'shareStreak') { const s = stu(id), st = streaks(D.lessons[id] || [], s.admission_on);
     shareDialog({ title: st.cur + ' day streak', sub: 'Lessons every class day, ma sha Allah.', name: (s.name||'').split(' ')[0], date: today(), kind: 'streak', link: null }); return; }
+  if (b.dataset.a === 'stab') { setUi('stab', b.dataset.v); render(); return; }
   if (b.dataset.a === 'showAll') { SHOWALL.add(id); render(); return; }
   if (b.dataset.a === 'notesAll') { NOTESALL.add(id); render(); return; }
   if (b.dataset.a === 'fbRead' && P) { await q(sb.from('feedback').update({ read_at: new Date().toISOString() }).eq('id', b.dataset.fid), 'Saving'); await refresh(); return; }
@@ -989,7 +1018,7 @@ $('#main').addEventListener('change', async e => {
   const mv = e.target.dataset.move;
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
-fees = window.makeFees({ sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh });
+fees = window.makeFees({ sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh, nice, av });
 ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome: () => route === home() || route === 'announcements', render: () => render(), refresh });
 mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,

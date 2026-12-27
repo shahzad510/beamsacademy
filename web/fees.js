@@ -1,6 +1,6 @@
 /* Fees: families send a screenshot of the fee they paid, the principal confirms it.
    Who can read what is enforced by the database (0006_fees.sql), not here. */
-window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me, isP, isS, isPa, ymd, today, render, refresh }) => {
+window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me, isP, isS, isPa, ymd, today, render, refresh, nice }) => {
   const BUCKET = 'fee-proofs';
   const F = { ready: false, plans: [], pays: [], waiting: [], late: [], month: '' };
   const family = () => isS() || isPa();
@@ -68,15 +68,15 @@ window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, fiel
     const other = {}; for (const w of F.waiting) if (w.fee_month !== m) other[w.fee_month] = (other[w.fee_month] || 0) + 1;
     const months = monthOpts(24, 3); if (!months.some(o => o[0] === m)) months.push([m, mName(m)]);
     return `<div class="bar"><h2 class="grow">Fees</h2><button data-fee="plan">${F.plans.some(p => !p.student_id) ? 'Change monthly fee' : 'Set monthly fee'}</button></div>
-    <p class="muted">Only you see this page. Teachers and other families can't open it.</p>
-    ${!plan ? `<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><b>No monthly fee is set for ${esc(mName(m))}.</b> Press “${F.plans.some(p => !p.student_id) ? 'Change' : 'Set'} monthly fee” to choose the amount and the last day to pay.</div>` : ''}
-    ${Object.keys(other).length ? `<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><b>Also waiting for you:</b> ${Object.entries(other).map(([k, n]) => `<button class="link" data-fee="month" data-fm="${esc(k)}">${esc(mName(k))} (${n})</button>`).join(' · ')}</div>` : ''}
+    <p class="lead">Only you see this page. Teachers and other families can't open it.</p>
+    ${!plan ? `<div class="alert"><b>No monthly fee is set for ${esc(mName(m))}.</b> Press “${F.plans.some(p => !p.student_id) ? 'Change' : 'Set'} monthly fee” to choose the amount and the last day to pay.</div>` : ''}
+    ${Object.keys(other).length ? `<div class="alert"><b>Also waiting for you:</b> ${Object.entries(other).map(([k, n]) => `<button class="link" data-fee="month" data-fm="${esc(k)}">${esc(mName(k))} (${n})</button>`).join(' · ')}</div>` : ''}
     <div class="bar feebar"><select id="feeMonth" aria-label="Month">${months.map(([v, t]) => `<option value="${v}" ${v === m ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
      <select id="feeC" aria-label="Class"><option value="">All classes</option>${D.classes.map(c => `<option value="${esc(c.id)}" ${fc === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
      <select id="feeK" aria-label="Status">${[['', 'Everyone'], ['waiting', 'Waiting for you'], ['late', 'Late, not paid'], ['waslate', 'Late, including paid late'], ['unpaid', 'Not paid yet'], ['paid', 'Confirmed']].map(([v, t]) => `<option value="${v}" ${fk === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="stats"><div class="stat"><b>${money(sum(x => x.got))}</b><span>Received</span></div><div class="stat"><b>${money(sum(x => x.left))}</b><span>Still to come</span></div>
      <div class="stat"><b>${real.filter(x => group(x.k) === 'waiting').length}</b><span>Waiting for you</span></div><div class="stat"><b>${real.filter(x => x.k === 'late').length}</b><span>Late</span></div></div>
-    <p class="muted">${plan ? `Usual fee ${money(plan.amount)}, last day to pay ${esc(due)}.` : ''}${all.length > real.length ? ' Demo students are not counted in the totals.' : ''}</p>
+    <p class="muted">${plan ? `Usual fee ${money(plan.amount)}, last day to pay ${esc(nice(due))}.` : ''}${all.length > real.length ? ' Demo students are not counted in the totals.' : ''}</p>
     ${rows.length ? `<table class="stack"><thead><tr><th>Student</th><th>Fee</th><th>Received</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>${rows.map(x => `<tr><td data-l="Student"><b>${esc(x.s.name)}</b>${demoTag(x.s)}<br><span class="muted">${esc(cls(x.s.class_id)?.name || 'No class')}</span></td>
       <td data-l="Fee">${x.fee == null ? '–' : money(x.fee)}${special(x.s.id, m)?.amount != null ? ' <span class="pill">Special</span>' : ''}</td><td data-l="Received">${money(x.got)}</td><td data-l="Status">${pill(x.k)}</td>
       <td data-l="Sent">${x.ps.map(p => `<button class="sm ${p.status === 'waiting' ? 'pri' : ''}" data-fee="review" data-id="${esc(p.id)}">${p.status === 'waiting' ? 'Check' : p.status === 'rejected' ? 'Rejected' : p.image_path ? 'View' : 'Cash'} ${money(p.amount)}</button>`).join(' ') || '–'}</td>
@@ -123,7 +123,7 @@ window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, fiel
     const P = isP(), by = P ? D.profiles.find(x => x.id === p.sent_by) : null, due = P ? dueDate(p.fee_month) : null, late = due && cameOn(p) > due;
     const row = (l, v) => v ? `<div><span class="muted">${l}</span><br>${v}</div>` : '';
     dlg.innerHTML = `<form method="dialog"><h3>${esc(stu(p.student_id)?.name || 'Fee')} · ${esc(mName(p.fee_month))}</h3>
-     <div class="full feefacts">${row('Amount', `<b>${money(p.amount)}</b>`)}${row('Date paid', esc(p.paid_on || ''))}${row('How', esc(p.method || ''))}${row('Received here', esc(localDay(p.sent_at)) + (late ? ' <span class="pill fee-late">Late</span>' : ''))}${row('Sent by', esc(by?.id === me()?.id ? 'You' : by?.role === 'student' ? 'Student login' : by?.full_name || by?.email || ''))}${row('Note', esc(p.note || ''))}${p.status === 'rejected' ? row('Reason', esc(p.reason || '')) : ''}</div>
+     <div class="full feefacts">${row('Amount', `<b>${money(p.amount)}</b>`)}${row('Date paid', esc(nice(p.paid_on || '')))}${row('How', esc(p.method || ''))}${row('Received here', esc(nice(localDay(p.sent_at))) + (late ? ' <span class="pill fee-late">Late</span>' : ''))}${row('Sent by', esc(by?.id === me()?.id ? 'You' : by?.role === 'student' ? 'Student login' : by?.full_name || by?.email || ''))}${row('Note', esc(p.note || ''))}${p.status === 'rejected' ? row('Reason', esc(p.reason || '')) : ''}</div>
      ${p.image_path ? '<div class="full" id="feePic">Opening the screenshot…</div>' : ''}
      ${P && p.status !== 'rejected' ? `<label class="full">Reason, if you reject it <span class="muted">(the sender sees this)</span><input name="reason" maxlength="500"></label>` : ''}
      <p class="err full" id="ferr"></p><div class="acts">${P ? '<button type="button" class="dang" id="feeDel" style="margin-right:auto">Delete</button>' : ''}<button type="button" id="fcan">Close</button>
@@ -177,15 +177,15 @@ window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, fiel
     return [...new Set(F.late.map(x => x.student_id))].filter(sid => (!only || sid === only) && stu(sid)).map(sid => {
       const ls = F.late.filter(x => x.student_id === sid), ms = ls.map(x => mName(x.fee_month)), name = isS() ? 'Your' : esc((stu(sid).name || '').split(' ')[0]) + "'s";
       const list = ms.length > 1 ? ms.slice(0, -1).join(', ') + ' and ' + ms[ms.length - 1] : ms[0];
-      return `<div class="card feelate" role="status"><div class="grow"><b>Fee reminder</b><p>Assalamu alaikum. ${name} fee for <b>${esc(list)}</b> has not reached us yet${ls.length === 1 ? `. The last day to pay was ${esc(ls[0].due_date)}` : ''}. Please pay when you can and send the screenshot here.${ls.some(x => x.was_rejected) ? ' A screenshot sent earlier was not accepted. Its reason is in the Fees list.' : ''}</p><p class="muted">If you have already paid, please ignore this message. JazakAllah khair.</p></div><button class="pri" data-fee="send" data-id="${esc(sid)}" data-fm="${esc(ls[0].fee_month)}">Send fee</button></div>`; }).join('');
+      return `<div class="card feelate" role="status"><div class="grow"><b>Fee reminder</b><p>Assalamu alaikum. ${name} fee for <b>${esc(list)}</b> has not reached us yet${ls.length === 1 ? `. The last day to pay was ${esc(nice(ls[0].due_date))}` : ''}. Please pay when you can and send the screenshot here.${ls.some(x => x.was_rejected) ? ' A screenshot sent earlier was not accepted. Its reason is in the Fees list.' : ''}</p><p class="muted">If you have already paid, please ignore this message. JazakAllah khair.</p></div><button class="pri" data-fee="send" data-id="${esc(sid)}" data-fm="${esc(ls[0].fee_month)}">Send fee</button></div>`; }).join('');
   }
   const FAM = { waiting: ['Waiting', 'waiting'], confirmed: ['Confirmed', 'paid'], rejected: ['Not accepted', 'late'] };
   function card(sid){
     if (!F.ready || !family()) return '';
     const ps = F.pays.filter(p => p.student_id === sid);
-    return `<div class="card" style="margin-top:16px"><div class="bar" style="margin:0 0 6px"><h3 class="grow" style="margin:0">Fees</h3><button class="sm pri" data-fee="send" data-id="${esc(sid)}">Send fee</button></div>
+    return `<div class="card"><div class="bar" style="margin:0 0 6px"><h3 class="grow" style="margin:0">Fees</h3><button class="sm pri" data-fee="send" data-id="${esc(sid)}">Send fee</button></div>
      <p class="muted" style="margin:0 0 8px">Send a screenshot after you pay. Only the principal sees it.</p>
-     ${ps.slice(0, 12).map(p => `<div class="feerow"><div class="grow"><b>${esc(mName(p.fee_month))}</b> · ${money(p.amount)}<br><span class="muted">Sent ${esc(localDay(p.sent_at))}${p.status === 'rejected' && p.reason ? ' · ' + esc(p.reason) : ''}</span></div><span class="pill fee-${FAM[p.status][1]}">${FAM[p.status][0]}</span><button class="sm" data-fee="review" data-id="${esc(p.id)}">View</button></div>`).join('') || '<p class="muted">Nothing sent yet.</p>'}</div>`;
+     ${ps.slice(0, 12).map(p => `<div class="feerow"><div class="grow"><b>${esc(mName(p.fee_month))}</b> · ${money(p.amount)}<br><span class="muted">Sent ${esc(nice(localDay(p.sent_at)))}${p.status === 'rejected' && p.reason ? ' · ' + esc(p.reason) : ''}</span></div><span class="pill fee-${FAM[p.status][1]}">${FAM[p.status][0]}</span><button class="sm" data-fee="review" data-id="${esc(p.id)}">View</button></div>`).join('') || '<p class="muted">Nothing sent yet.</p>'}</div>`;
   }
 
   /* ---------- clicks ---------- */
