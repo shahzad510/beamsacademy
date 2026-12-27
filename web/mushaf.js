@@ -480,5 +480,12 @@ async function wordsOf(marks){
     for (const p of [...new Set(marks.map(m => m.page))]) for (const l of await getPage(p)) for (const w of l.w || []) if (!w[2]) out[w[0]] = w[1];
     return out; } catch (e) { return {}; }
 }
-return { view, mount, card, credits, flush, wordsOf, pageNo: pn, surahName: s => SURAH[s - 1], reset: () => { lisClose(); S = null; hist = {}; } };
+/* How long a para is, and the page of it where the last marked sabaq ended. Null until the page list has loaded. */
+let asked = false;
+function place(sid, n){
+  if (!meta) { if (!asked) { asked = true; getMeta().then(rerender, () => {}); } return null; }
+  const from = meta.para[n - 1], to = (meta.para[n] || meta.pages + 1) - 1, last = (hist[sid] || []).find(r => r.session === 'sabaq');
+  return { pages: to - from + 1, at: last && last.to_page >= from && last.to_page <= to ? last.to_page - from + 1 : 0 };
+}
+return { view, mount, card, place, credits, flush, wordsOf, pageNo: pn, surahName: s => SURAH[s - 1], reset: () => { lisClose(); S = null; hist = {}; } };
 };
