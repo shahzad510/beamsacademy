@@ -43,6 +43,7 @@ const fromRow = r => ({ id:r.id, date:r.lesson_date, sabaqPara:r.sabaq_para, sab
   status:r.status || 'present', portions:r.portions || {}, tarjama:r.tarjama, tarjamaGrade:r.tarjama_grade, writingDone:r.writing_done, writingGrade:r.writing_grade });
 /* ---------- exact portions (surah, ayat, pages) ---------- */
 const PT = window.makePortions({ esc }), pic = window.makePics({ esc });
+let share; // sharing an award, made with the other parts at the end
 PT.load().then(ok => { if (ok && typeof render === 'function' && me) render(); });
 const PS = [['sabqi','Sabqi'],['sabaq','Sabaq'],['manzil','Manzil'],['tarjama','Tarjama']];
 const plab = (x, k, short) => PT.label(x?.portions?.[k], short);
@@ -426,6 +427,7 @@ function vPeople(){
 function vKids(){
   const kids = D.students.sort(byName);
   return `<div class="bar"><h2 class="grow">My children</h2>${fees.ready() && kids.length ? '<button class="pri" data-fee="send">Send fee</button>' : ''}<button data-a="feedback">Send feedback</button></div>
+  ${kids.map(k => newAwards(k.id)).join('')}
   ${ann.home()}
   ${fees.reminder()}
   ${kids.length ? `<div class="duo">${kids.map(kidCard).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
@@ -439,7 +441,7 @@ function kidCard(s){
   return `<a class="card kid" href="#s-${esc(s.id)}"><div class="hero"><div><h2>${esc(s.name)}</h2><p class="hs" style="margin-inline:auto">${esc(cls(s.class_id)?.name || '')}</p></div>${rays(p, 30, cur, p, 'of 30 paras', g?.para ? g.para.at / g.para.pages : .3)}</div>
    <div class="in">${x ? `<div><p class="ptitle" style="margin-top:0">${x.date === today() ? "Today's lesson" : `Last lesson, ${esc(nice(x.date))}`}</p><div class="rings">${ACT.map(([k, name]) => `<span class="rg">${pic.ring([actCol(x, k)], pic.ic(k), 10)}<b>${name}</b></span>`).join('')}</div></div>
     <div class="wk"><div><p class="ptitle">This week</p>${dayDots(s, r, 7)}</div><div class="wl"><b>${g.week}</b> new lines${g.usual && g.week >= g.usual ? `<span class="met">${pic.ic('star')}Goal reached</span>` : ''}</div>${pic.pages(g.week, g.usual)}</div>` : `<p class="muted" style="margin:0">${r ? 'No lessons yet.' : 'Loading…'}</p>`}
-   ${n ? `<div class="note1 ${n.note_date === today() ? 'today' : ''}"><span class="nd">Teacher's note · ${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>` : ''}<span class="go">See ${first}'s progress →</span></div></a>`;
+   ${n ? `<div class="note1 ${n.note_date === today() ? 'today' : ''}"><span class="nd">Teacher's note · ${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>` : ''}${D.awards[s.id]?.length ? `<div><p class="ptitle">Awards</p><div class="abs">${D.awards[s.id].slice(0, 4).map(a => `<span class="abd">${awBadge(a)}<span>${esc(a.title)}</span></span>`).join('')}</div></div>` : ''}<span class="go">See ${first}'s progress →</span></div></a>`;
 }
 /* what one day was: present, leave, absent, off, pre (before joining), today or none (register not filled) */
 function dayState(s, r, ds){
@@ -454,6 +456,7 @@ function vStudent(id){
   const r = D.lessons[id];
   if (!r) { loadStudent(id).then(() => { if (route === 'me' || route === 's-'+id) render(); }); return '<p class="muted">Loading…</p>'; }
   if (s.class_id && !D.wall[s.class_id]) { D.wall[s.class_id] = 'loading'; sb.rpc('class_wall', { cid: s.class_id }).then(({ data }) => { D.wall[s.class_id] = data || []; if (route === 'me' || route === 's-'+id) render(); }); }
+  if (D.awards[id]?.length) share.ready();
   const c = cls(s.class_id), pres = r.filter(x => x.status === 'present'), last = pres[pres.length-1], aw = D.awards[id] || [];
   const lines = pres.reduce((a,x) => a + (num(x.lines)||0), 0), done = +s.paras_done || 0, cur = last?.sabaqPara ? +last.sabaqPara : done + 1;
   const r10 = pres.slice(-10), canLog = isP() || isT(), g = hifzGoal(id, r, cur);
@@ -465,20 +468,19 @@ function vStudent(id){
   const panes = {
    progress: () => `<div class="stackv">${summaryCard(s, r)}
     ${note ? `<div class="note1 ${note.note_date === today() ? 'today' : ''}" style="margin:0"><span class="nd">Teacher's note · ${esc(nice(note.note_date))}</span><p>${esc(note.note)}</p></div>` : ''}
+    ${awardsCard(id, r, aw, done)}
     ${marksCard(s, r)}
     <div class="prof">${progressCard(s, r)}${quranOn() ? mz.card(id) : ''}</div></div>`,
    lessons: () => `<div class="stackv">${calCard(s, r)}
   ${r.length && ui.lesList ? `<div class="scroll">${lessonTable(id, r, canLog)}</div>
   ${r.length > 20 && !SHOWALL.has(id) ? `<p><button data-a="showAll" data-id="${esc(id)}">Show all ${r.length} days</button></p>` : ''}` : ''}
   ${r.length ? `<p style="margin:0"><button data-seg="lesList" data-v="${ui.lesList ? '' : '1'}">${ui.lesList ? 'Hide the list' : 'Show every lesson as a list'}</button></p>` : ''}</div>`,
-   awards: () => { const g = hifzGoal(id, r, done + 1).para; return `<div class="prof">
-   <div class="card"><div class="bar" style="margin:0 0 14px"><h3 class="grow" style="margin:0">Badges</h3>${canLog ? `<button class="sm pri" data-a="addAward" data-id="${esc(id)}">Add award</button>` : ''}</div>
-    <div class="shelf">${done < 30 ? `<div class="bd next">${pic.ring(g ? Array.from({ length:g.pages }, (_, i) => i < g.at ? 'var(--lit)' : null) : [null], pic.badge(done + 1, 'PARA', '', true), 5)}<b>Next: Para ${done + 1}</b><span>${g && g.at ? `${plural(g.left, 'page')} to go` : 'Coming up'}</span></div>` : ''}
-    ${aw.map(a => `<div class="bd">${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : a.para ? pic.badge(a.para, 'PARA') : pic.badge('', '', { tarjama:'tarjama', calligraphy:'cal', writing:'cal', attendance:'tick' }[a.kind] || 'star')}<b>${esc(a.title)}</b><span>${esc(nice(a.awarded_on))}</span>
-      <div class="hb"><button class="sm" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Share</button>${canLog ? `<button class="sm" data-a="editAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div></div>`).join('')}</div></div>
+   awards: () => `<div class="prof">
+   <div class="card"><div class="bar" style="margin:0 0 14px"><h3 class="grow" style="margin:0">Awards</h3>${canLog ? `<button class="sm pri" data-a="giveAward" data-id="${esc(id)}">Give award</button>` : ''}</div>
+    ${aw.map(a => awRow(id, a, canLog)).join('')}${nextBadge(id, r, done)}</div>
    <div class="card"><h3>${esc(c?.name || 'Class')} star wall</h3><p class="muted" style="margin-top:-6px">New lines in the last 30 days. Everyone is cheering for each other.</p>
     ${wall.length ? wall.slice().sort((a,b) => b.lines_30 - a.lines_30).map(w => `<div class="wallrow ${w.is_me || (!isS() && w.first_name === first) ? 'me' : ''}">${av(w.first_name)}<div><span class="wn">${esc(w.first_name)}</span><div class="track"><i style="width:${(+w.lines_30||0)/maxL*100}%"></i></div></div><span class="wv">${esc(w.lines_30)}${+w.awards_30 ? ' ★'.repeat(Math.min(3, +w.awards_30)) : ''}</span></div>`).join('') : '<p class="muted">Shows once the class has lessons logged.</p>'}</div>
-  </div>`; },
+  </div>`,
    notes: () => notesCard(id),
    fees: () => fees.card(id) || '<div class="empty">Fees could not be loaded. Please try again later.</div>',
   };
@@ -486,6 +488,7 @@ function vStudent(id){
   <section class="hero"><div><h2>${isS() ? 'Assalamu alaikum, '+esc(first) : esc(s.name)}</h2><p class="hs">${[esc(c?.name || ''), esc(tch(c?.teacher_id)?.name || '')].filter(Boolean).join(' · ')}${demoTag(s)}</p>
     ${cur > 30 ? '' : `<div class="now"><div><b>Para ${cur}</b><span>${g.para ? g.para.guess && g.para.left === 1 ? 'on the last pages' : `${g.para.guess && g.para.at ? 'about ' : ''}${g.para.at} of ${g.para.pages} pages` : ''}</span></div>${g.para ? `${pic.strip(g.para.at, g.para.pages)}<small>${!g.para.at ? 'Just starting. Bismillah!' : g.para.left > (g.para.guess ? 1 : 0) ? `${plural(g.para.left, 'page')} left${g.para.weeks ? `, about ${plural(g.para.weeks, 'week')}` : ''}` : 'Almost finished, ma sha Allah!'}</small>` : ''}</div>`}</div>
    <button class="fanb" data-a="paraMap" data-id="${esc(id)}" aria-label="See all 30 paras">${rays(done, 30, cur, done, 'of 30 paras<br><u>See all 30</u>', g.para ? g.para.at / g.para.pages : .3)}</button></section>
+  ${newAwards(id)}
   ${isS() ? ann.home() : ''}
   ${fees.reminder(id)}
   <div class="seg" role="group" aria-label="Sections">${T.map(([v,t]) => `<button class="${tab===v?'on':''}" aria-pressed="${tab===v}" data-a="stab" data-v="${v}">${t}</button>`).join('')}</div>
@@ -855,59 +858,39 @@ async function showShared(code){
   const { data } = await sb.rpc('get_shared_award', { code });
   const a = data && data[0];
   gate(a ? `<div class="login share"><span class="badge">Alzua-lil-ilm award</span><h2 style="margin-top:10px">${esc(a.title)}</h2>
-    ${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : ''}<p>Congratulations to <b>${esc(a.student_first_name)}</b>${a.para?' for completing Para '+esc(a.para):''}.</p><p class="muted">${esc(longDay(a.awarded_on))}</p>
+    <div class="abd">${awBadge(a)}</div><p>Congratulations to <b>${esc(a.student_first_name)}</b>${a.para?' for completing Para '+esc(a.para):''}.</p><p class="muted">${esc(longDay(a.awarded_on))}</p>
     <button id="home">Open the academy app</button></div>` : `<div class="login"><h2>Award not found</h2><p>This link may have been turned off.</p><button id="home">Open the academy app</button></div>`);
   $('#home').onclick = () => { history.replaceState(null,'',location.pathname); start(); };
 }
 
-/* ---------- sharing: award cards for social media ---------- */
-let LOGO = null; { const im = new Image(); im.onload = () => LOGO = im; im.src = 'logo.svg'; }
-function cardCanvas({ title, sub, name, date, kind }){
-  const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1080; const g = cv.getContext('2d');
-  g.fillStyle = '#0e5a43'; g.fillRect(0, 0, 1080, 1080);
-  g.save(); g.translate(540, 470); g.fillStyle = 'rgba(243,199,102,.16)';
-  for (let i = 0; i < 24; i++) { g.rotate(Math.PI / 12); g.beginPath(); g.moveTo(0,0); g.lineTo(-40, -900); g.lineTo(40, -900); g.closePath(); g.fill(); }
-  g.restore();
-  g.strokeStyle = '#f3c766'; g.lineWidth = 6; g.strokeRect(40, 40, 1000, 1000);
-  if (LOGO) g.drawImage(LOGO, 390, 90, 300, 300);
-  g.textAlign = 'center'; g.fillStyle = '#f3c766'; g.font = '700 40px Instrument Sans, sans-serif';
-  g.fillText(kind === 'goal' ? 'WEEKLY GOAL' : 'AWARD', 540, 450);
-  g.fillStyle = '#fff'; g.font = '700 84px Amiri, Georgia, serif';
-  const words = String(title).split(' '); let line = '', y = 560; const lines = [];
-  for (const w of words) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > 900) { lines.push(line); line = w; } else line = t; } lines.push(line);
-  for (const l of lines.slice(0, 2)) { g.fillText(l, 540, y); y += 96; }
-  g.font = '400 46px Instrument Sans, sans-serif'; g.fillStyle = '#e9f3ee';
-  g.fillText(sub, 540, y + 20);
-  g.font = '700 64px Instrument Sans, sans-serif'; g.fillStyle = '#fff'; g.fillText(name, 540, y + 120);
-  g.font = '700 44px Amiri, Georgia, serif'; g.fillStyle = '#f3c766'; g.fillText('Alzua-lil-ilm · Quran and hifz academy', 540, 980);
-  if (date) { g.font = '400 32px Instrument Sans, sans-serif'; g.fillStyle = '#cfe3da'; g.fillText(longDay(date), 540, 1025); }
-  return cv;
+/* ---------- awards: badges, and what is shared ---------- */
+const AICON = { tarjama:'tarjama', calligraphy:'cal', writing:'cal', attendance:'tick' };
+/* Special awards a teacher gives in a few taps: title, icon, colour. An award keeps its badge by its title, so when
+   a title is changed here, leave the old line in with "old" at the end: it is not offered again but keeps its badge. */
+const SPECIAL = [['Star of the Week','star','bronze'],['Beautiful Recitation','mic','plum'],['Best Tajweed','wave','blue'],['Most Improved','up','green'],['Good Manners (Adab)','heart','red'],['Neat Calligraphy','cal','navy'],['Hard Worker','peak','bronze'],['Strong Revision','sabqi','blue']];
+const spec = a => a.kind === 'other' && SPECIAL.find(x => x[0] === a.title) || [];
+const awBadge = a => a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : a.para ? pic.badge(a.para, 'PARA') : pic.badge('', '', spec(a)[1] || AICON[a.kind] || 'star', false, spec(a)[2]);
+const awShare = (id, aid) => { const a = (D.awards[id] || []).find(x => x.id === aid), s = stu(id); return { title: a.title, name: (s.name || '').split(' ')[0], date: a.awarded_on, big: a.para || '', small: 'PARA', icon: spec(a)[1] || AICON[a.kind], tone: spec(a)[2], link: a.is_public ? shareUrl(a.share_code) : null }; };
+const awRow = (id, a, staff) => `<div class="aw1"><button type="button" class="abd" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(a.id)}" aria-label="See ${esc(a.title)}">${awBadge(a)}</button><div><b>${esc(a.title)}</b><span class="muted">${esc(nice(a.awarded_on))}</span>${a.note ? `<p class="aq" dir="auto">${esc(a.note)}</p>` : ''}${share.row(`data-id="${esc(id)}" data-aid="${esc(a.id)}"`)}${staff ? `<button class="sm" data-a="editAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div></div>`;
+/* the badge being worked towards */
+function nextBadge(id, r, done){
+  const g = done < 30 && hifzGoal(id, r, done + 1).para; if (done >= 30) return '';
+  return `<div class="aw1 next"><span class="abd">${pic.ring(g ? Array.from({ length:g.pages }, (_, i) => i < g.at ? 'var(--lit)' : null) : [null], pic.badge(done + 1, 'PARA', '', true), 5)}</span><div><b>Next badge: Para ${done + 1}</b><span class="muted">${g && g.at ? `${plural(g.left, 'page')} to go` : 'Coming up'}</span></div></div>`;
 }
-function shareDialog({ title, sub, name, date, kind, link }){
-  const text = `${name} — ${title}! ${sub} Alzua-lil-ilm Quran academy`;
-  const cv = cardCanvas({ title, sub, name, date, kind }), url = cv.toDataURL('image/png');
-  const enc = encodeURIComponent, L = link ? enc(link) : '';
-  const nets = [
-    ['WhatsApp', `https://wa.me/?text=${enc(text + (link ? ' ' + link : ''))}`],
-    ['Facebook', link ? `https://www.facebook.com/sharer/sharer.php?u=${L}` : null],
-    ['X (Twitter)', `https://twitter.com/intent/tweet?text=${enc(text)}${link ? '&url=' + L : ''}`],
-    ['Telegram', link ? `https://t.me/share/url?url=${L}&text=${enc(text)}` : null],
-    ['LinkedIn', link ? `https://www.linkedin.com/sharing/share-offsite/?url=${L}` : null],
-  ].filter(n => n[1]);
-  dlg.innerHTML = `<form method="dialog" class="sharebox"><h3>Share and encourage</h3>
-   <img src="${url}" alt="Award card: ${esc(title)}" class="cardimg">
-   <p class="muted full" style="margin:0">Only the first name is shown. ${link ? '' : 'Turn on “public share link” on the award to add a link.'}</p>
-   <div class="nets full">${nets.map(([n,u]) => `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${n}</a>`).join('')}
-    <button type="button" id="shImg">Share picture (Instagram, TikTok…)</button><a class="btn" id="shDl" download="alzua-award.png" href="${url}">Download picture</a>
-    ${link ? '<button type="button" id="shCopy">Copy link</button>' : ''}</div>
-   <div class="acts"><button class="pri">Close</button></div></form>`;
-  dlg.querySelector('form').onsubmit = e => { e.preventDefault(); dlg.close(); };
-  $('#shImg').onclick = async () => { try { const blob = await (await fetch(url)).blob(); const file = new File([blob], 'alzua-award.png', { type: 'image/png' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text: text + (link ? ' ' + link : '') }); else toast('This device cannot share pictures directly. Use Download picture, then post it.'); } catch (e) {} };
-  if ($('#shCopy')) $('#shCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch (e) { toast(link); } };
-  dlg.showModal();
+/* on the main page: the newest award ready to share, and the others as small badges */
+/* families see a new award at the top until they press the button. One at a time.
+   Remembered for each person, on all their devices. */
+const awSeen = () => Array.isArray(ui.awSeen) ? ui.awSeen : [];
+function newAwards(id){
+  if (!isS() && !isPa()) return ''; const from = addDays(today(), -21), a = (D.awards[id] || []).filter(x => (x.created_at || x.awarded_on).slice(0, 10) >= from && !awSeen().includes(x.id));
+  return a.slice(0, 1).map(x => `<section class="newaw" role="status"><button type="button" class="abd" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(x.id)}" aria-label="See the award">${awBadge(x)}</button><div><small>${isS() ? 'You have a new award!' : `New award for ${esc((stu(id)?.name || '').split(' ')[0])}!`}</small><h3>${esc(x.title)}</h3>${x.note ? `<p dir="auto">${esc(x.note)}</p>` : ''}${share.row(`data-id="${esc(id)}" data-aid="${esc(x.id)}"`)}</div><button type="button" class="ok" data-a="awOk" data-aid="${esc(x.id)}">${a.length > 1 ? `Ma sha Allah! See the next one` : 'Ma sha Allah!'}</button></section>`).join('');
 }
-
+function awardsCard(id, r, aw, done){
+  const more = aw.slice(1, 7);
+  return `<div class="card awc"><div class="bar" style="margin:0 0 12px"><h3 class="grow" style="margin:0">Awards${aw.length ? ` <span class="muted">(${aw.length})</span>` : ''}</h3>${isP() || isT() ? `<button class="sm pri" data-a="giveAward" data-id="${esc(id)}">Give award</button>` : ''}${aw.length ? '<button class="sm" data-a="stab" data-v="awards">See all</button>' : ''}</div>
+   ${aw.length ? awRow(id, aw[0]) : nextBadge(id, r, done)}
+   ${more.length ? `<div class="abs">${more.map(a => `<button type="button" class="abd" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">${awBadge(a)}<span>${esc(a.title)}</span></button>`).join('')}</div>` : ''}</div>`;
+}
 
 /* ---------- forms ---------- */
 const dlg = $('#dlg');
@@ -1045,17 +1028,35 @@ function holidayForm(){
   open(`<h3>Add holiday</h3>${field('holiday_date','Date',today(),'date')}${field('name','Name (e.g. Eid ul Fitr)','')}`,
    async d => { clean(d); if (!d.holiday_date || !d.name) return 'Date and name are needed.'; await q(sb.from('holidays').upsert(d), 'Saving holiday'); });
 }
-function awardForm(sid, aid){
+/* the personal line needs script 0013. Without it everything else about awards works. */
+let noteOn = null;
+async function awNotes(){ if (!noteOn) { const { error } = await sb.from('awards').select('note').limit(1); noteOn = !error; } return noteOn; }
+async function giveForm(sid){
+  const notes = await awNotes(), first = esc((stu(sid)?.name || '').split(' ')[0]);
+  open(`<h3>Give ${first} an award</h3><div class="pickaw" role="radiogroup" aria-label="Award">${[...SPECIAL.filter(x => !x[3]), ['', 'star', 'green']].map(([t, i, c]) => `<label><input type="radio" name="pick" value="${esc(t || '*')}">${pic.badge('', '', i, false, c)}${esc(t || 'Name your own')}</label>`).join('')}</div>
+   <label class="full" id="awOwn" hidden>Name of the award<input name="title" maxlength="60"></label>
+   ${notes ? `<label class="full">A line for ${first} (optional)<input name="note" maxlength="200" placeholder="You read so beautifully today"></label><p class="full muted" style="margin:0">Only ${first}, the parents and the academy's staff see this line. It is not on the shared picture.</p>` : isP() ? '<p class="full muted" style="margin:0">To add a personal line, run the script 0013 in Supabase first.</p>' : ''}
+   <button type="button" class="link full" id="awOther" style="justify-self:start">Finished para, full hifz, or an award with a photo</button>`,
+   async d => { clean(d); const title = d.pick === '*' ? d.title : d.pick; if (!d.pick) return 'Please choose an award.'; if (!title) return 'Please write a name for the award.';
+     const row = { student_id: sid, kind: 'other', title, awarded_on: today(), is_public: false }; if (d.note) row.note = d.note;
+     await q(sb.from('awards').insert(row), 'Saving'); toast('Award given'); });
+  $('#fsave').textContent = 'Give award'; document.activeElement?.blur();
+  dlg.querySelector('.pickaw').onchange = e => { const own = e.target.value === '*'; $('#awOwn').hidden = !own; if (own) $('#awOwn input').focus(); };
+  $('#awOther').onclick = () => { dlg.close(); awardForm(sid); };
+}
+async function awardForm(sid, aid){
+  const notes = await awNotes();
   const a = aid ? (D.awards[sid] || []).find(x => x.id === aid) : { kind:'para', awarded_on: today(), is_public: false };
   open(`<h3>${aid ? 'Edit award' : 'Add award'} · ${esc(stu(sid)?.name)}</h3>
    ${select('kind','Type',[['para','Finished a para'],['hifz_complete','Completed hifz'],...(a.kind === 'streak' ? [['streak','Streak']] : []),['writing','Beautiful writing'],['tarjama','Tarjama'],['calligraphy','Calligraphy'],['attendance','Attendance'],['other','Other']],a.kind)}
    ${select('para','Para (if any)',[['','—'],...Array.from({length:30},(_,i) => [i+1,'Para '+(i+1)])],a.para)}
    ${field('title','Title',a.title,'text','full')}${field('awarded_on','Date',a.awarded_on,'date')}
+   ${notes ? field('note','A line for the student (optional)',a.note,'text','full') : ''}
    <label>Picture (optional)<input name="img" type="file" accept="image/png,image/jpeg,image/webp"></label>
    <label class="chk full"><input type="checkbox" name="is_public" ${a.is_public?'checked':''}>Allow a public share link (shows first name only)</label>`,
    async (d, f) => { clean(d); if (!d.title) d.title = d.kind === 'para' && d.para ? 'Completed Para ' + d.para : null; if (!d.title) return 'Please write a title.';
      const file = f.img.files[0]; delete d.img;
-     const row = { student_id: sid, kind: d.kind, para: num(d.para), title: d.title, awarded_on: d.awarded_on || today(), is_public: !!d.is_public };
+     const row = { student_id: sid, kind: d.kind, para: num(d.para), title: d.title, awarded_on: d.awarded_on || today(), is_public: !!d.is_public }; if (notes) { if ((d.note || '').length > 200) return 'Please keep the line under 200 letters.'; row.note = d.note; }
      if (file) { if (file.size > 5e6) return 'Picture must be under 5 MB.';
        const path = sid + '/' + crypto.randomUUID() + '.' + (file.type.split('/')[1] || 'png');
        await q(sb.storage.from('awards').upload(path, file, { contentType: file.type }), 'Uploading picture'); row.image_path = path; }
@@ -1103,13 +1104,14 @@ $('#main').addEventListener('click', async e => {
     row[k] = row[k] === v && k !== 'status' ? null : v; REG.dirty.add(sid); render(); return; }
   const stp = e.target.closest('[data-step]'); if (stp) { const row = REG.rows[stp.dataset.step]; const f = stp.dataset.f || 'mistakes'; row[f] = Math.max(0, (+row[f] || 0) + +stp.dataset.d); REG.dirty.add(stp.dataset.step); render(); return; }
   if (e.target.closest('#regSave')) { saveRegister(); return; }
+  const nt = e.target.closest('[data-net]'); if (nt) { share.send(nt.dataset.net, awShare(nt.dataset.id, nt.dataset.aid)); return; }
   const fe = e.target.closest('[data-fee]'); if (fe) { fees.click(fe); return; }
   const an = e.target.closest('[data-ann]'); if (an) { ann.click(an); return; }
   const b = e.target.closest('[data-a]'); if (!b) return; const id = b.dataset.id, P = isP(), T = P || isT();
-  if (b.dataset.a === 'shareAward') { const a = (D.awards[id]||[]).find(x => x.id === b.dataset.aid), s = stu(id);
-    shareDialog({ title: a.title, sub: a.para ? 'Para ' + a.para + ' memorised, alhamdulillah.' : 'Well done, keep it up!', name: (s.name||'').split(' ')[0], date: a.awarded_on, kind: a.kind, link: a.is_public ? shareUrl(a.share_code) : null }); return; }
+  if (b.dataset.a === 'shareAward') { share.dialog(awShare(id, b.dataset.aid)); return; }
+  if (b.dataset.a === 'awOk') { setUi('awSeen', [...awSeen(), b.dataset.aid].slice(-60)); render(); return; }
   if (b.dataset.a === 'shareGoal') { const s = stu(id), g = hifzGoal(id, D.lessons[id] || [], 31);
-    shareDialog({ title: plural(g.week, 'new line') + ' this week', sub: 'Weekly hifz goal reached, ma sha Allah.', name: (s.name||'').split(' ')[0], date: today(), kind: 'goal', link: null }); return; }
+    share.dialog({ title: `${plural(g.week, 'new line')} this week. Weekly hifz goal reached`, name: (s.name||'').split(' ')[0], date: today(), big: g.week, small: 'LINES' }); return; }
   if (b.dataset.a === 'noWords') { noWordsSheet(id, b.dataset.v); return; }
   if (b.dataset.a === 'act') { actSheet(id, b.dataset.v); return; }
   if (b.dataset.a === 'day') { daySheet(id, b.dataset.date); return; }
@@ -1124,7 +1126,7 @@ $('#main').addEventListener('click', async e => {
   ({ addStudent: P && (() => studentForm()), editStudent: P && (() => studentForm(id)), addTeacher: P && (() => teacherForm()), pwReset: P && (() => pwResetForm(id)), editTeacher: P && (() => teacherForm(id)),
      addClass: P && (() => classForm()), editClass: P && (() => classForm(id)), editPerson: P && (() => personForm(id)),
      addRecord: T && (() => recordForm(id)), editRecord: T && (() => recordForm(id, b.dataset.date)), paras: T && (() => parasForm(id)),
-     addAward: T && (() => awardForm(id)), editAward: T && (() => awardForm(id, b.dataset.aid)), addHoliday: P && (() => holidayForm()), note: T && (() => noteForm(id)), feedback: (isPa() || isT()) && (() => feedbackForm()) })[b.dataset.a]?.();
+     giveAward: T && (() => giveForm(id)), editAward: T && (() => awardForm(id, b.dataset.aid)), addHoliday: P && (() => holidayForm()), note: T && (() => noteForm(id)), feedback: (isPa() || isT()) && (() => feedbackForm()) })[b.dataset.a]?.();
 });
 $('#main').addEventListener('input', e => { if (e.target.id === 'q') { setUi('q', e.target.value); render(); }
   const rn = e.target.dataset.regnote; if (rn) { REG.notes[rn] = e.target.value; REG.noteDirty.add(rn); const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; return; }
@@ -1142,6 +1144,7 @@ $('#main').addEventListener('change', async e => {
   const mv = e.target.dataset.move;
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
+share = window.makeShare({ $, esc, toast, dlg, longDay, pic });
 fees = window.makeFees({ pic, sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh, nice, av });
 ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome: () => route === home() || route === 'announcements', render: () => render(), refresh });
 mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
