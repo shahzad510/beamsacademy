@@ -485,7 +485,8 @@ let asked = false;
 function place(sid, n){
   if (!meta) { if (!asked) { asked = true; getMeta().then(rerender, () => {}); } return null; }
   const from = meta.para[n - 1], to = (meta.para[n] || meta.pages + 1) - 1, last = (hist[sid] || []).find(r => r.session === 'sabaq');
-  return { pages: to - from + 1, at: last && last.to_page >= from && last.to_page <= to ? last.to_page - from + 1 : 0 };
+  const inPara = last && last.to_page >= from && last.to_page <= to;
+  return { pages: to - from + 1, from, at: inPara ? last.to_page - from + 1 : 0, on: inPara ? last.lesson_date : '' };
 }
 return { view, mount, card, place, credits, flush, wordsOf, pageNo: pn, surahName: s => SURAH[s - 1], reset: () => { lisClose(); S = null; hist = {}; } };
 };
