@@ -325,3 +325,12 @@ body:has(.mzdock) #toast{bottom:calc(150px + env(safe-area-inset-bottom))}body:h
 .pbtn{display:block;width:100%;text-align:left;font-size:13px;padding:6px 10px;margin:4px 0 6px;border:1px dashed var(--line);border-radius:10px;background:transparent;min-height:0}
 .pbtn.set{border-style:solid;font-weight:600}
 @media (max-width:560px){.portion .prow{grid-template-columns:1fr 1fr}.portion .prow label:first-child{grid-column:1/-1}}
+
+/* ---------- one fee for each student ---------- */
+.feelist{max-height:46vh;overflow-y:auto;border:1px solid var(--line);border-radius:14px;padding:0 14px 6px}
+.feelist h4{position:sticky;top:0;margin:0;padding:12px 0 6px;background:var(--panel);color:var(--muted);font-size:13px}
+.feelist label{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:12px;align-items:center;margin:0;padding:8px 0;border-top:1px solid var(--line);font-weight:400}
+.feelist h4+label{border-top:0}.feelist input{margin:0;text-align:end;font-weight:600}
+.feefill{display:flex;gap:10px;align-items:flex-end}.feefill label{flex:1;margin:0}
+.feenote{margin:0;padding:10px 12px;border-radius:12px;background:light-dark(#fff1cc,#4a3a10)}
+@media (max-width:600px){.feelist{max-height:none;overflow:visible}.feelist h4{position:static}}

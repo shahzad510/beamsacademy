@@ -873,9 +873,11 @@ function studentForm(id){
    ${select('class_id','Class',[['','No class yet'],...D.classes.map(c => [c.id,c.name])],s.class_id)}${field('guardian_phone','Guardian phone',s.guardian_phone,'tel')}
    ${field('admission_on','Admission date',s.admission_on,'date')}${field('paras_done','Paras memorised (0–30)',s.paras_done,'number')}
    ${select('status','Status',[['active','Active'],['graduated','Graduated'],['left','Left']],s.status)}${field('graduated_on','Graduated on',s.graduated_on,'date')}
+   ${fees.studentField(id)}
    <label class="full">Notes<textarea name="notes">${esc(s.notes||'')}</textarea></label>
    <fieldset><legend>Student sign-in</legend>${login ? `<p class="full" style="margin:0">Username: <b>${esc(login)}</b></p>${field('pin','New PIN (6 digits, leave empty to keep)','','pin')}` : `${field('username','Username (empty = made from name)',s.name ? s.name.toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.|\.$/g,'') : '')}${field('pin','PIN (6 digits)','','pin')}`}</fieldset>`,
    async d => { clean(d); if (!d.name) return 'Name is needed.';
+     const fee = d.monthly_fee; delete d.monthly_fee; if (fees.feeError(fee)) return fees.feeError(fee);
      let { username, pin } = d; delete d.username; delete d.pin;
      if (!login && pin && !username) username = d.name.toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.|\.$/g,'');
      if (pin && !/^\d{6,8}$/.test(pin)) return 'PIN must be 6 to 8 digits.';
@@ -883,6 +885,7 @@ function studentForm(id){
      let sid = id;
      if (id) await q(sb.from('students').update(d).eq('id', id), 'Saving student');
      else sid = (await q(sb.from('students').insert(d).select('id').single(), 'Saving student')).id;
+     try { await fees.saveStudent(sid, fee, !id); } catch (e) { if (id) throw e; } // a new student is already saved: don't add them twice
      if (!login && username && pin) await callLogin({ action:'create', student_id:sid, username, pin });
      else if (login && pin) await callLogin({ action:'reset_pin', student_id:sid, pin });
      else if (!login && username && !pin && !id) toast('Student saved. Add a PIN later to make their login.');

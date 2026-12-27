@@ -34,9 +34,16 @@ window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, fiel
 
   /* ---------- what is due, and is it late ---------- */
   const usual = m => F.plans.find(p => !p.student_id && p.from_month <= m);
-  const special = (sid, m) => F.plans.find(p => p.student_id === sid && p.from_month <= m);
+  const own = (sid, m) => F.plans.find(p => p.student_id === sid && p.from_month <= m);
   const dueDate = m => { const p = usual(m); return p ? m.slice(0, 8) + String(p.due_day).padStart(2, '0') : null; };
-  const feeOf = (sid, m) => special(sid, m)?.amount ?? usual(m)?.amount ?? null;
+  // Every student has their own fee. The row without a student holds the last day to pay; its amount is 0,
+  // or an older "same for everyone" fee, which still counts for students who have no fee of their own.
+  const feeOf = (sid, m) => own(sid, m)?.amount ?? (+usual(m)?.amount > 0 ? usual(m).amount : null);
+  const later = (sid, m) => F.plans.filter(p => p.student_id === sid && p.from_month > m).pop();
+  // "2,500" and Urdu digits are fine. Empty gives null, anything else gives NaN.
+  const readFee = v => { const t = String(v ?? '').replace(/[\u0660-\u0669\u06f0-\u06f9]/g, c => c.charCodeAt(0) & 15).replace(/[,\s]/g, ''); return !t ? null : /^\d{1,7}(\.\d{1,2})?$/.test(t) ? +t : NaN; };
+  const planRow = (sid, from_month, amount, x = {}) => ({ student_id: sid, from_month, amount, due_day: null, note: own(sid, from_month)?.note ?? null, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', updated_at: new Date().toISOString(), ...x });
+  const savePlans = rows => q(sb.from('fee_plans').upsert(rows, { onConflict: 'student_id,from_month' }), 'Saving fees');
   // a screenshot counts from when it arrived; cash the principal records counts from the day it was paid
   const cameOn = p => p.image_path ? localDay(p.sent_at) : p.paid_on || localDay(p.sent_at);
   const LABEL = { paid: 'Confirmed', paidlate: 'Confirmed, paid late', waiting: 'Waiting for you', waitinglate: 'Waiting, sent late', late: 'Late', unpaid: 'Not paid yet', free: 'No fee', none: 'Fee not set' };
@@ -62,43 +69,77 @@ window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, fiel
     const all = D.students.filter(s => (s.status === 'active' && (!s.admission_on || s.admission_on < end)) || F.pays.some(p => p.student_id === s.id))
       .sort((a, b) => a.name.localeCompare(b.name)).map(s => ({ s, ...statusOf(s.id, m) }));
     const real = all.filter(x => !x.s.is_demo), sum = f => real.reduce((a, x) => a + f(x), 0);
+    const noFee = real.filter(x => x.fee == null).length;
     const group = k => k.startsWith('waiting') ? 'waiting' : k.startsWith('paid') ? 'paid' : k;
     const fc = ui().feeC && cls(ui().feeC) ? ui().feeC : '', fk = ui().feeK || '';
     const rows = all.filter(x => (!fc || x.s.class_id === fc) && (!fk || (fk === 'waslate' ? ['late', 'paidlate', 'waitinglate'].includes(x.k) : group(x.k) === fk)));
     const other = {}; for (const w of F.waiting) if (w.fee_month !== m) other[w.fee_month] = (other[w.fee_month] || 0) + 1;
     const months = monthOpts(24, 3); if (!months.some(o => o[0] === m)) months.push([m, mName(m)]);
-    return `<div class="bar"><h2 class="grow">Fees</h2><button data-fee="plan">${F.plans.some(p => !p.student_id) ? 'Change monthly fee' : 'Set monthly fee'}</button></div>
+    return `<div class="bar"><h2 class="grow">Fees</h2><button class="pri" data-fee="list">Set students' fees</button></div>
     <p class="lead">Only you see this page. Teachers and other families can't open it.</p>
-    ${!plan ? `<div class="alert"><b>No monthly fee is set for ${esc(mName(m))}.</b> Press “${F.plans.some(p => !p.student_id) ? 'Change' : 'Set'} monthly fee” to choose the amount and the last day to pay.</div>` : ''}
+    ${noFee || !plan ? `<div class="alert"><b>${noFee ? `${noFee} student${noFee > 1 ? 's have' : ' has'} no monthly fee yet.` : 'The last day to pay is not chosen yet.'}</b> Press “Set students' fees” to type each student's fee${plan ? '' : ' and choose the last day to pay'}.</div>` : ''}
     ${Object.keys(other).length ? `<div class="alert"><b>Also waiting for you:</b> ${Object.entries(other).map(([k, n]) => `<button class="link" data-fee="month" data-fm="${esc(k)}">${esc(mName(k))} (${n})</button>`).join(' · ')}</div>` : ''}
     <div class="bar feebar"><select id="feeMonth" aria-label="Month">${months.map(([v, t]) => `<option value="${v}" ${v === m ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
      <select id="feeC" aria-label="Class"><option value="">All classes</option>${D.classes.map(c => `<option value="${esc(c.id)}" ${fc === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-     <select id="feeK" aria-label="Status">${[['', 'Everyone'], ['waiting', 'Waiting for you'], ['late', 'Late, not paid'], ['waslate', 'Late, including paid late'], ['unpaid', 'Not paid yet'], ['paid', 'Confirmed']].map(([v, t]) => `<option value="${v}" ${fk === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+     <select id="feeK" aria-label="Status">${[['', 'Everyone'], ['waiting', 'Waiting for you'], ['late', 'Late, not paid'], ['waslate', 'Late, including paid late'], ['unpaid', 'Not paid yet'], ['paid', 'Confirmed'], ['none', 'Fee not set']].map(([v, t]) => `<option value="${v}" ${fk === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="stats"><div class="stat"><b>${money(sum(x => x.got))}</b><span>Received</span></div><div class="stat"><b>${money(sum(x => x.left))}</b><span>Still to come</span></div>
      <div class="stat"><b>${real.filter(x => group(x.k) === 'waiting').length}</b><span>Waiting for you</span></div><div class="stat"><b>${real.filter(x => x.k === 'late').length}</b><span>Late</span></div></div>
-    <p class="muted">${plan ? `Usual fee ${money(plan.amount)}, last day to pay ${esc(nice(due))}.` : ''}${all.length > real.length ? ' Demo students are not counted in the totals.' : ''}</p>
+    <p class="muted">${plan ? `Last day to pay: ${esc(nice(due))}.` : ''}${all.length > real.length ? ' Demo students are not counted in the totals.' : ''}</p>
     ${rows.length ? `<table class="stack"><thead><tr><th>Student</th><th>Fee</th><th>Received</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>${rows.map(x => `<tr><td data-l="Student"><b>${esc(x.s.name)}</b>${demoTag(x.s)}<br><span class="muted">${esc(cls(x.s.class_id)?.name || 'No class')}</span></td>
-      <td data-l="Fee">${x.fee == null ? '–' : money(x.fee)}${special(x.s.id, m)?.amount != null ? ' <span class="pill">Special</span>' : ''}</td><td data-l="Received">${money(x.got)}</td><td data-l="Status">${pill(x.k)}</td>
+      <td data-l="Fee">${x.fee == null ? '–' : money(x.fee)}</td><td data-l="Received">${money(x.got)}</td><td data-l="Status">${pill(x.k)}</td>
       <td data-l="Sent">${x.ps.map(p => `<button class="sm ${p.status === 'waiting' ? 'pri' : ''}" data-fee="review" data-id="${esc(p.id)}">${p.status === 'waiting' ? 'Check' : p.status === 'rejected' ? 'Rejected' : p.image_path ? 'View' : 'Cash'} ${money(p.amount)}</button>`).join(' ') || '–'}</td>
-      <td><button class="sm" data-fee="cash" data-id="${esc(x.s.id)}">Record payment</button> <button class="sm" data-fee="special" data-id="${esc(x.s.id)}">Special fee</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No students match.</div>'}`;
+      <td><button class="sm" data-fee="cash" data-id="${esc(x.s.id)}">Record payment</button> <button class="sm" data-fee="one" data-id="${esc(x.s.id)}">${x.fee == null ? 'Set fee' : 'Change fee'}</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No students match.</div>'}`;
   }
 
   /* ---------- principal: forms ---------- */
-  function planForm(){
-    const m = F.month, cur = usual(m) || F.plans.find(p => !p.student_id);
-    open(`<h3>Monthly fee</h3><p class="full muted" style="margin:0">This is the usual fee for every student. Earlier months stay as they are.</p>
-     ${field('amount', 'Fee each month', cur?.amount, 'number')}${select('due_day', 'Last day to pay', Array.from({ length: 28 }, (_, i) => [i + 1, 'Day ' + (i + 1) + ' of the month']), cur?.due_day ?? 10)}
-     ${select('from_month', 'Starts from', monthOpts(12, 3), m, 'full')}`,
-     async d => { const a = num(d.amount); if (a == null || a < 0) return 'Please write the fee.';
-       await q(sb.from('fee_plans').upsert({ student_id: null, from_month: d.from_month, amount: a, due_day: +d.due_day, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', updated_at: new Date().toISOString() }, { onConflict: 'student_id,from_month' }), 'Saving fee'); });
+  // One list: type every student's fee, save them together
+  function listForm(){
+    const m = F.month, cur = usual(m), kids = D.students.filter(s => s.status === 'active');
+    if (!kids.length) { toast('Add students first.'); return; }
+    const groups = [...D.classes.map(c => [c.name, kids.filter(s => s.class_id === c.id)]), ['No class yet', kids.filter(s => !cls(s.class_id))]].filter(g => g[1].length);
+    open(`<h3>Students' monthly fees</h3><p class="full muted" style="margin:0">Type each student's own fee. Write 0 for a free place. Leave it empty if you don't know it yet.</p>
+     ${select('from_month', 'Starts from', monthOpts(12, 3), m)}${select('due_day', 'Last day to pay', Array.from({ length: 28 }, (_, i) => [i + 1, 'Day ' + (i + 1) + ' of the month']), cur?.due_day ?? 10)}
+     <p class="full feenote" id="feeSoon" hidden></p>
+     <div class="full feefill"><label>Many pay the same? Fill the empty boxes with<input id="feeAll" inputmode="decimal" autocomplete="off"></label><button type="button" id="feeFill">Fill</button></div>
+     <div class="full feelist">${groups.map(([name, ks]) => `<h4>${esc(name)}</h4>${ks.sort((a, b) => a.name.localeCompare(b.name)).map(s => `<label><span><b>${esc(s.name)}</b>${demoTag(s)}${s.father_name ? `<br><span class="muted">${esc(s.father_name)}</span>` : ''}<span class="muted" data-later="${esc(s.id)}"></span></span><input data-sid="${esc(s.id)}" inputmode="decimal" autocomplete="off" placeholder="Not set" aria-label="Monthly fee for ${esc(s.name)}"></label>`).join('')}`).join('')}</div>`,
+     async (d, f) => { const M = d.from_month, U = usual(M), rows = [], day = +d.due_day;
+       for (const b of boxes(f)) { const v = readFee(b.value);
+         if (Number.isNaN(v)) { b.focus(); return `Please check the fee for ${stu(b.dataset.sid)?.name}. Use numbers only.`; }
+         const was = feeOf(b.dataset.sid, M);
+         // an older shared fee is being retired, so everyone's fee is written down as their own
+         if ((v ?? '') !== (was == null ? '' : +was) || (+U?.amount > 0 && v != null)) rows.push(planRow(b.dataset.sid, M, v)); }
+       if (!U || U.due_day !== day || +U.amount > 0) rows.push(planRow(null, M, 0, { due_day: day, note: null }));
+       if (rows.length) await savePlans(rows);
+       F.month = M; toast(rows.length ? 'Fees saved.' : 'Nothing was changed.'); });
+    const f = dlg.querySelector('form'), boxes = x => [...x.querySelectorAll('[data-sid]')], touched = new Set();
+    const soon = () => { const day = f.from_month.value.slice(0, 8) + String(f.due_day.value).padStart(2, '0'), p = $('#feeSoon'); p.hidden = day >= today();
+      p.textContent = `The last day to pay for ${mName(f.from_month.value)} has already passed. Families who haven't paid will see the late reminder as soon as you save. To avoid that, choose a later month or day.`; };
+    // shows the fees of the chosen month, and leaves alone what has been typed
+    const fill = () => { const M = f.from_month.value; for (const b of boxes(f)) { const sid = b.dataset.sid, n = later(sid, M);
+      if (!touched.has(sid)) { const v = feeOf(sid, M); b.value = v == null ? '' : +v; }
+      f.querySelector(`[data-later="${sid}"]`).textContent = n && n.amount != null ? ` Changes to ${money(n.amount)} from ${mName(n.from_month)}` : ''; } soon(); };
+    fill(); f.from_month.onchange = fill; f.due_day.onchange = soon;
+    f.addEventListener('input', e => { if (e.target.dataset.sid) touched.add(e.target.dataset.sid); });
+    // Enter goes to the next box, so the list isn't saved half way
+    f.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return; e.preventDefault(); if (e.target.id === 'feeAll') { $('#feeFill').click(); return; } const bs = boxes(f); (bs[bs.indexOf(e.target) + 1] || $('#fsave')).focus(); });
+    $('#feeFill').onclick = () => { const v = readFee($('#feeAll').value); if (v == null || Number.isNaN(v)) { $('#ferr').textContent = 'Write the fee to fill in, using numbers only.'; return; }
+      $('#ferr').textContent = ''; for (const b of boxes(f)) if (!b.value.trim()) { b.value = v; touched.add(b.dataset.sid); } };
+    boxes(f)[0].focus();
   }
-  function specialForm(sid){
-    const m = F.month, cur = special(sid, m);
-    open(`<h3>Special fee · ${esc(stu(sid)?.name)}</h3><p class="full muted" style="margin:0">For a discount or a free place. Write 0 for no fee. Leave it empty to use the usual fee.</p>
-     ${field('amount', 'Fee each month', cur?.amount, 'number')}${select('from_month', 'Starts from', monthOpts(12, 3), m)}
+  function oneForm(sid){
+    const m = F.month, cur = own(sid, m), was = feeOf(sid, m);
+    open(`<h3>Monthly fee · ${esc(stu(sid)?.name)}</h3><p class="full muted" style="margin:0">Only for this student. Write 0 for a free place. Earlier months stay as they are.</p>
+     ${field('amount', 'Fee each month', was == null ? '' : +was)}${select('from_month', 'Starts from', monthOpts(12, 3), m)}
      <label class="full">Private note <span class="muted">(only you see this)</span><textarea name="note" maxlength="500">${esc(cur?.note || '')}</textarea></label>`,
-     async d => { clean(d); const a = num(d.amount); if (a != null && a < 0) return 'The fee can\'t be below 0.';
-       await q(sb.from('fee_plans').upsert({ student_id: sid, from_month: d.from_month, amount: a, note: d.note, updated_at: new Date().toISOString() }, { onConflict: 'student_id,from_month' }), 'Saving fee'); });
+     async d => { clean(d); const a = readFee(d.amount); if (Number.isNaN(a)) return 'Please write the fee using numbers only.';
+       await savePlans([planRow(sid, d.from_month, a, { note: d.note })]); });
+  }
+  // the fee box on the Add / Edit student form
+  const studentField = sid => { if (!isP() || !F.ready) return ''; const v = sid ? feeOf(sid, thisMonth()) : null; return field('monthly_fee', `Monthly fee (from ${mName(thisMonth())})`, v == null ? '' : +v); };
+  const feeError = v => Number.isNaN(readFee(v)) ? 'Please write the monthly fee using numbers only.' : '';
+  async function saveStudent(sid, v, isNew){
+    if (v === undefined) return; const a = readFee(v), was = isNew ? null : feeOf(sid, thisMonth());
+    if ((a ?? '') !== (was == null ? '' : +was)) await savePlans([planRow(sid, thisMonth(), a)]);
   }
   function cashForm(sid){
     const x = statusOf(sid, F.month);
@@ -195,12 +236,12 @@ window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, fiel
     if (a === 'review') return review(id);
     if (a === 'send' && family()) return sendForm(id, b.dataset.fm);
     if (!isP()) return;
-    if (a === 'plan') planForm(); else if (a === 'special') specialForm(id); else if (a === 'cash') cashForm(id); else if (a === 'month') setMonth(b.dataset.fm);
+    if (a === 'list') listForm(); else if (a === 'one') oneForm(id); else if (a === 'cash') cashForm(id); else if (a === 'month') setMonth(b.dataset.fm);
   }
   function change(t){
     if (t.id === 'feeMonth') { setMonth(t.value); return true; }
     if (t.id === 'feeC' || t.id === 'feeK') { setUi(t.id, t.value); render(); return true; }
     return false;
   }
-  return { load, reset, view, card, reminder, click, change, ready: () => F.ready, waiting: () => F.waiting.length };
+  return { load, reset, view, card, reminder, studentField, feeError, saveStudent, click, change, ready: () => F.ready, waiting: () => F.waiting.length };
 };
