@@ -509,7 +509,15 @@ async function wordsOf(marks){
     for (const p of [...new Set(marks.map(m => m.page))]) for (const l of await getPage(p)) for (const w of l.w || []) if (!w[2]) out[w[0]] = w[1];
     return out; } catch (e) { return {}; }
 }
-return { view, mount, card, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
+/* How long a para is, and the page of it where the last marked sabaq ended. Null until the page list has loaded. */
+let asked = false;
+function place(sid, n){
+  if (!meta) { if (!asked) { asked = true; getMeta().then(rerender, () => {}); } return null; }
+  const from = meta.para[n - 1], to = (meta.para[n] || meta.pages + 1) - 1, last = (hist[sid] || []).find(r => r.session === 'sabaq');
+  const inPara = last && last.to_page >= from && last.to_page <= to;
+  return { pages: to - from + 1, from, at: inPara ? last.to_page - from + 1 : 0, on: inPara ? last.lesson_date : '' };
+}
+return { view, mount, card, place, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
   ayahName: (s, a) => +s > 1 ? `${SURAH[s - 1]} ${s}:${a}` : +a === 1 ? 'Al-Fatihah, Bismillah' : `Al-Fatihah 1:${a - 1}`, // as the print numbers them
   reset: () => { lisClose(); S = null; hist = {}; tests = {}; } };
 };
