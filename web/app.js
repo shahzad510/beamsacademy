@@ -435,14 +435,15 @@ function vKids(){
   ${kids.length ? `<div class="duo">${kids.map(kidCard).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
   ${D.feedback.length ? `<h3 class="sec">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
 }
-/* one child on the parents' first page: the paras, the last lesson and this week, in pictures */
+/* one child on the parents' first page: the paras, how this week went, the one thing to work on, and the teacher's note */
 function kidCard(s){
   const n = D.latestNote[s.id], p = +s.paras_done || 0, r = D.lessons[s.id], first = esc((s.name||'').split(' ')[0]);
   if (!r && !kidCard[s.id]) { kidCard[s.id] = 1; loadStudent(s.id).catch(() => {}).then(() => { delete kidCard[s.id]; if (route === 'kids' && D.lessons[s.id]) render(); }); }
-  const x = (r || []).filter(y => y.status === 'present').at(-1), cur = x?.sabaqPara ? +x.sabaqPara : p + 1, g = r && hifzGoal(s.id, r, cur);
+  const x = (r || []).filter(y => y.status === 'present').at(-1), cur = x?.sabaqPara ? +x.sabaqPara : p + 1, g = r && hifzGoal(s.id, r, cur), from = addDays(today(), -6);
+  const t = x && tally(r.filter(y => y.date >= from), marksFor(s.id).filter(m => m.date >= from)), used = k => r.some(y => didAct(y, k)), f = t ? focus(t, used) : [], v = t?.n ? verdictText(t, used, f, 'week') : null;
   return `<a class="card kid" href="#s-${esc(s.id)}"><div class="hero"><div><h2>${esc(s.name)}</h2><p class="hs" style="margin-inline:auto">${esc(cls(s.class_id)?.name || '')}</p></div>${rays(p, 30, cur, p, 'of 30 paras', g?.para ? g.para.at / g.para.pages : .3)}</div>
-   <div class="in">${x ? `<div><p class="ptitle" style="margin-top:0">${x.date === today() ? "Today's lesson" : `Last lesson, ${esc(nice(x.date))}`}</p><div class="subs5">${ACT.map(([k, name]) => `<span>${pic.ic(k)}<b>${name}</b>${lvl(gOf(x, k), didAct(x, k))}</span>`).join('')}</div></div>
-    <div class="wk"><div><p class="ptitle">This week</p>${dayDots(s, r)}</div><div class="wl"><b>${g.week}</b> new lines${g.usual && g.week >= g.usual ? `<span class="met">${pic.ic('star')}Goal reached</span>` : ''}</div>${pic.pages(g.week, g.usual)}</div>` : `<p class="muted" style="margin:0">${r ? 'No lessons yet.' : 'Loading…'}</p>`}
+   <div class="in">${v ? `<div class="kv"><h3>${v.big}</h3>${scale(v.w)}<p>Present <b>${plural(t.n, 'day')}</b>, <b>${plural(t.lines, 'new line')}</b> memorised.</p></div>
+   ${f[0] ? `<div class="kfoc">${chip(f[0].icon)}<div><small>Focus on this at home</small><b>${f[0].name}</b><p>${f[0].home}</p></div></div>` : ''}` : `<p class="muted" style="margin:0">${!r ? 'Loading…' : x ? `No lessons in the last 7 days. The last one was ${esc(nice(x.date))}.` : 'No lessons yet.'}</p>`}
    ${n ? `<div class="note1 ${n.note_date === today() ? 'today' : ''}"><span class="nd">Teacher's note · ${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>` : ''}${D.awards[s.id]?.length ? `<div><p class="ptitle">Awards</p><div class="abs">${D.awards[s.id].slice(0, 4).map(a => `<span class="abd">${awBadge(a)}<span>${esc(a.title)}</span></span>`).join('')}</div></div>` : ''}<span class="go">See ${first}'s progress →</span></div></a>`;
 }
 /* what one day was: present, leave, absent, off, pre (before joining), today or none (register not filled) */
@@ -470,9 +471,9 @@ function vStudent(id){
   const panes = {
    progress: () => `<div class="stackv">${summaryCard(s, r)}
     ${note ? `<div class="note1 ${note.note_date === today() ? 'today' : ''}" style="margin:0"><span class="nd">Teacher's note · ${esc(nice(note.note_date))}</span><p>${esc(note.note)}</p></div>` : ''}
-    ${awardsCard(id, r, aw, done)}
     ${marksCard(s, r)}
-    <div class="prof">${progressCard(s, r)}${quranOn() ? mz.card(id) : ''}</div></div>`,
+    ${progressCard(s, r)}
+    <div class="prof">${awardsCard(id, r, aw, done)}${quranOn() ? mz.card(id) : ''}</div></div>`,
    lessons: () => `<div class="stackv">${calCard(s, r)}
   ${r.length && ui.lesList ? `<div class="scroll">${lessonTable(id, r, canLog)}</div>
   ${r.length > 20 && !SHOWALL.has(id) ? `<p><button data-a="showAll" data-id="${esc(id)}">Show all ${r.length} days</button></p>` : ''}` : ''}
@@ -524,24 +525,34 @@ function tally(rows, marks){
     lines: sum(pres.map(x => num(x.lines))), paras: [...new Set(pres.map(x => +x.sabaqPara).filter(Boolean))].sort((a,b) => a-b),
     sabaq: g('sabaqGrade'), sabqi: g('sabqiGrade'), manzil: g('manzilGrade'), tarjama: g('tarjamaGrade'), cal: avg(pres.map(x => gOf(x, 'cal'))),
     sabqiN: did('sabqiGrade'), manzilN: did('manzilGrade'), tarjamaN: pres.filter(x => x.tarjama || num(x.tarjamaGrade) != null).length,
-    wrote: pres.filter(x => x.writingDone).length,
+    wrote: pres.filter(x => x.writingDone).length, did: Object.fromEntries(ACT.map(([k]) => [k, pres.filter(x => didAct(x, k)).length])),
     // the pens add tajweed marks to the day's mistakes, so take them out where they are counted on their own
     mis: sum(pres.map(x => { const v = cnt(x, 'mistakes', 'mistake'); return v != null && x.mistakes != null && x.tajweed == null ? Math.max(0, v - mk(x.date, 'tajweed')) : v; })), atk: sum(pres.map(x => cnt(x, 'atkan', 'atkan'))), taj: sum(pres.map(x => cnt(x, 'tajweed', 'tajweed'))) };
 }
-/* What to work on, worked out from the numbers. Most important first. */
-function focus(t, first){
-  const out = [], per = v => t.n ? v / t.n : 0;
-  if (t.absent) out.push(`<b>Attendance:</b> ${plural(t.absent, 'missed day')}. Coming every class day keeps the sabaq fresh.`);
-  if ((t.sabaq != null && t.sabaq < 2.5) || per(t.atk) >= 1) out.push(`<b>Sabaq:</b> read the new lesson aloud more times at home, looking away from the page, until it flows without stopping (fewer atkan).`);
-  if ((t.sabqi != null && t.sabqi < 2.5) || (t.n && t.sabqiN < t.n)) out.push(`<b>Sabqi:</b> revise the last few days' lessons every day. Most atkan come from lessons that were not revised.`);
-  if ((t.manzil != null && t.manzil < 2.5) || (t.n > 1 && t.manzilN < t.n - 1)) out.push(`<b>Manzil:</b> read the fixed manzil portion of older paras every day, so they are not forgotten.`);
-  if (per(t.taj) >= 0.5) out.push(`<b>Tajweed:</b> practise the marked words slowly, and listen to the qari in the Quran section and repeat after him.`);
-  if (per(t.mis) >= 2) out.push(`<b>Mistakes:</b> go over the marked words below every day until they are clean.`);
-  if (t.n && t.tarjamaN < t.n) out.push(`<b>Tarjama:</b> do the tarjama of the sabaq every day (done on ${t.tarjamaN} of ${t.n} days).`);
-  if (t.n && t.wrote < t.n) out.push(`<b>Calligraphy:</b> write the day's sabaq neatly every day (done on ${t.wrote} of ${t.n} days).`);
-  if (!out.length && t.n) out.push(`Ma sha Allah, ${esc(first)} did very well. Keep the same routine.`);
-  return out.slice(0, 4);
+/* What to work on, worked out from the numbers, the weakest first.
+   used: the parts this student does at all, so a part that was never taught is not called weak. */
+const HOME = {
+  sabaq:'Read the new lesson aloud 10 times while looking, then 5 times from memory.',
+  sabqi:"Listen to the last few days' lessons together every day before starting the new one.",
+  manzil:'Read a fixed portion of the older paras every day, so they are not forgotten.',
+  tarjama:'Ask for the meaning of today\'s sabaq in their own words.',
+  cal:'Set aside 10 quiet minutes to write the sabaq neatly.' };
+function focus(t, used){
+  const out = [], per = v => v / t.n, add = (score, k, icon, name, why, home) => out.push({ score, k, icon, name, why, home });
+  const gone = t.absent / (t.n + t.absent); // a day or two in a long time is nothing to worry about
+  if (gone >= .1) add(6 * gone, 'days', 'calendar', 'Attendance', `Missed ${plural(t.absent, 'class day')}`, 'Coming every class day keeps the new lesson fresh.');
+  if (!t.n) return out;
+  for (const [k, name] of ACT) { if (!used(k)) continue;
+    const g = t[k], d = t.did[k], miss = 1 - d / t.n;
+    if ((g != null && g < 2.5) || miss >= .2) add((g != null ? Math.max(0, 3 - g) * 1.5 : 0) + miss * (k === 'tarjama' || k === 'cal' ? 1 : 2), k, k, name, [g != null && g < 2.5 ? t.n === 1 ? gword(g) : `${gword(g)} on average` : '', miss ? t.n === 1 ? 'Not done' : `Done on ${d} of ${t.n} days` : ''].filter(Boolean).join('. ') , HOME[k]); }
+  const each = (v, one) => t.n === 1 ? plural(v, one) + ' in this lesson' : `${plural(v, one)} in ${t.n} lessons`;
+  if (per(t.mis) >= 2) add(per(t.mis) * .5, 'mistake', 'cross', 'Mistakes', each(t.mis, 'mistake'), 'Repeat the marked words slowly every day until they are clean.');
+  if (per(t.atk) >= (t.n === 1 ? 2 : 1)) add(per(t.atk) * .5, 'atkan', 'pause', 'Stops (atkan)', each(t.atk, 'stop'), 'Join the word before and the word after each stop, and read across it 5 times.');
+  if (per(t.taj) >= .5) add(per(t.taj) * .6, 'tajweed', 'mic', 'Tajweed', each(t.taj, 'tajweed mistake'), 'Listen to the qari in the Quran section and repeat the marked words after him.');
+  return out.sort((x, y) => y.score - x.score).slice(0, 3);
 }
+/* The whole period as one grade from 1 to 4. A part that was missed pulls it down. */
+const overall = (t, used) => avg(ACT.map(([k]) => { if (!used(k)) return null; const share = t.did[k] / t.n; return (t[k] ?? 3) * share + 1 - share; }).filter(v => v != null));
 /* Quran pen marks for a student, loaded once. */
 const MK = {};
 function marksFor(sid){
@@ -580,7 +591,7 @@ function summaryCard(s, r){
     else if (x.status !== 'present') head = `${F} was ${x.status === 'leave' ? 'on approved leave' : 'absent'} this day.`;
     else { const pl = k => plab(x, k) ? ` (${esc(plab(x, k))})` : '';
       head = `${F} was present. Sabaq: <b>${plural(t.lines, 'new line')}</b>${plab(x,'sabaq') ? ', ' + esc(plab(x,'sabaq')) : parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ')' : ''}. Sabqi${pl('sabqi')} was <b>${gword(t.sabqi).toLowerCase()}</b> and manzil${pl('manzil')} was <b>${gword(t.manzil).toLowerCase()}</b>. Tarjama ${t.tarjamaN ? 'was done' : 'was not done'}${t.tarjama != null ? ` (${gword(t.tarjama).toLowerCase()})` : ''}, and the Quran calligraphy of the sabaq ${t.wrote ? 'was done' : 'was not done'}. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b>, tajweed <b>${t.taj}</b>.`; }
-    return summaryBody(s, mode, title, head, x && x.status === 'present' ? t : null, marks, x, first);
+    return summaryBody(s, mode, title, head, x && x.status === 'present' ? t : null, marks, x, null);
   }
   const days = mode === 'week' ? 7 : 30, from = mode === 'all' ? r[0]?.date || today() : addDays(today(), -(days - 1)), span = mode === 'week' ? 'the last 7 days' : mode === 'month' ? 'the last 30 days' : `all lessons since ${longDay(from)}`;
   rows = r.filter(x => x.date >= from); marks = allMarks.filter(m => m.date >= from);
@@ -590,22 +601,49 @@ function summaryCard(s, r){
   t.spans = Object.fromEntries(PS.map(([k]) => [k, PT.span(t.pres.map(x => x.portions?.[k]))]));
   const spanTxt = k => t.spans[k] ? ` (${esc(PT.label(t.spans[k]))})` : '';
   title = '';
-  if (!rows.length) head = `No lessons were recorded for ${F} in ${span}.`;
+  if (!r.length) head = `No lessons yet for ${F}.`;
+  else if (!rows.length) head = `No lessons were recorded for ${F} in ${span}.`;
   else head = `In ${span} ${F} was present <b>${t.n} of ${classDays}</b> days${t.leave ? ` (${t.leave} on leave)` : ''}${t.absent ? ` and missed <b>${t.absent}</b>` : ''}. Sabaq: <b>${plural(t.lines, 'new line')}</b> memorised${t.spans.sabaq ? ', ' + esc(PT.label(t.spans.sabaq)) : parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ' on average)' : ''}. Sabqi${spanTxt('sabqi')} was <b>${gword(t.sabqi).toLowerCase()}</b> (done ${t.sabqiN} of ${t.n} days) and manzil${spanTxt('manzil')} was <b>${gword(t.manzil).toLowerCase()}</b> (done ${t.manzilN} of ${t.n} days). Tarjama of the sabaq was done on <b>${t.tarjamaN} of ${t.n}</b> days and the Quran calligraphy of the sabaq on <b>${t.wrote} of ${t.n}</b> days. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b> and tajweed mistakes <b>${t.taj}</b> (about ${per(t.mis + t.atk + t.taj)} a lesson).`;
-  return summaryBody(s, mode, title, head, rows.length ? t : null, marks, null, first);
+  const b0 = addDays(from, -days), prev = mode === 'all' ? null : tally(r.filter(x => x.date >= b0 && x.date < from), allMarks.filter(m => m.date >= b0 && m.date < from));
+  return summaryBody(s, mode, title, head, rows.length ? t : null, marks, null, prev?.n ? prev : null);
 }
-/* The rings, the week's days and the new lines come first; the sentences are one tap away. */
-function summaryBody(s, mode, title, head, t, marks, x, first){
-  const f = t ? focus(t, first) : [], r = D.lessons[s.id], g = mode === 'week' ? hifzGoal(s.id, r, 31) : {}, id = esc(s.id);
-  const word = k => { const v = t[k]; return v != null ? gword(v) : t.pres.some(y => didAct(y, k)) ? 'Done' : 'Not done'; };
-  const rows = Math.floor(t ? t.lines / LINES : 0), rest = t ? t.lines % LINES : 0;
-  const att = mode === 'week' ? dayDots(s, r) : (mode === 'month' || mode === 'all') && t && t.classDays ? `<div class="attb"><div><b>Present ${t.n} of ${t.classDays} days</b><span>${[t.leave ? `${t.leave} on leave` : '', t.absent ? `${t.absent} absent` : ''].filter(Boolean).join(', ')}</span></div><div class="track"><i style="width:${Math.min(100, t.n / t.classDays * 100)}%"></i></div></div>` : '';
-  return `<div class="card sumcard">${seg('sumMode', [['day','Day'],['week','Week'],['month','Month'],['all','All']], mode)}${title}
-   ${t && t.n ? `<div class="two"><div>${att}
-   <div class="subs">${ACT.map(([k, name]) => `<button type="button" data-a="act" data-v="${k}" data-id="${id}">${pic.ic(k)}<b>${name}</b>${lvl(t[k], t.pres.some(y => didAct(y, k)))}<span>${word(k)}</span></button>`).join('')}</div></div><div>
-   <div class="lin"><div class="wl"><b>${t.lines}</b> ${t.lines === 1 ? 'new line' : 'new lines'}<small>${mode === 'all' ? `in ${plural(t.n, 'lesson')}` : rows ? `${plural(rows, 'page')}${rest ? ` and ${plural(rest, 'line')}` : ''}` : 'of the 16-line Quran'}</small>${g.usual ? g.week >= g.usual ? `<button type="button" class="met" data-a="shareGoal" data-id="${id}">${pic.ic('star')}Goal reached. Share</button>` : `<small>${plural(g.usual - g.week, 'more line')} to the weekly goal</small>` : ''}</div>${mode === 'all' ? '' : pic.pages(t.lines, g.usual)}</div>
-   ${f.length ? `<p class="ptitle">${mode === 'day' ? 'Do this at home' : 'What will help most'}</p><div class="helps">${f.map(y => { const [, a, b] = y.match(/^<b>(.*?):<\/b> (.*)$/) || [, 'Well done', y]; const k = { Sabaq:'sabaq', Sabqi:'sabqi', Manzil:'manzil', Tarjama:'tarjama', Calligraphy:'cal', Attendance:'tick', Tajweed:'sabaq', Mistakes:'sabaq' }[a] || 'star'; return `<details><summary>${pic.ic(k)}<b>${a}</b></summary><p>${b}</p></details>`; }).join('')}</div>` : ''}
-   <details class="inw"><summary>Read it in words</summary><p class="summary">${head}</p></details></div></div>` : `${att}<p class="summary">${head}</p>`}</div>`;
+/* The page for parents, one idea on each card: how it is going, what to work on at home,
+   the three numbers that matter, then the five parts of a lesson. prev is the period before, to compare with. */
+function summaryBody(s, mode, title, head, t, marks, x, prev){
+  const r = D.lessons[s.id], id = esc(s.id), first = esc((s.name || '').split(' ')[0]), unit = { day:'lesson', week:'week', month:'month' }[mode];
+  const used = k => r.some(y => didAct(y, k)), before = `the ${unit} before`;
+  const top = `<div class="ptop"><h2>${isS() ? 'How you are doing' : `How ${first} is doing`}</h2>${seg('sumMode', [['day','Day'],['week','Week'],['month','Month'],['all','All']], mode)}</div>${title}`;
+  const words = `<details class="inw"><summary>Read it in words</summary><p class="summary">${head}</p></details>`;
+  if (!t || !t.n) return `${top}<div class="card"><p class="summary" style="margin:0">${head}</p>${mode === 'week' ? `<div style="margin-top:20px">${dayDots(s, r)}</div>` : ''}</div>`;
+  const f = focus(t, used), g = mode === 'week' ? hifzGoal(s.id, r, 31) : {}, per = q => (q.mis + q.atk + q.taj) / q.n, fam = isS() || isPa();
+  const change = (now, was, tol, up, down) => !prev || now == null || was == null ? '' : Math.abs(now - was) < tol ? `Same as ${before}` : now > was ? up : down;
+  const lines = !prev ? '' : t.lines === prev.lines ? `Same as ${before}` : `${Math.abs(t.lines - prev.lines)} ${t.lines > prev.lines ? 'more' : 'fewer'} than ${before}`;
+  const pgs = Math.round(t.lines / LINES * 2) / 2, days = t.classDays;
+  const stats = `<div class="facts">
+   <div class="card k-days"><p class="lbl">${chip('calendar')}Attendance</p>${x ? '<b class="num">Present</b>' : `<b class="num">${t.n}<small> of ${days} days</small></b>${mode === 'week' ? dayDots(s, r) : `<div class="track"><i style="width:${Math.min(100, t.n / days * 100)}%"></i></div><p class="sub">${[t.leave ? `${t.leave} on leave` : '', t.absent ? `${t.absent} absent` : ''].filter(Boolean).join(', ') || 'No day missed'}</p>`}`}</div>
+   <div class="card k-sabaq"><p class="lbl">${chip('sabaq')}Newly memorised</p><b class="num">${t.lines}<small> ${t.lines === 1 ? 'line' : 'lines'}</small></b><p class="sub">${pgs >= 1 ? `About ${pgs === 1 ? '1 page' : `${pgs} pages`} of the Quran` : 'Less than a page of the Quran'}${lines ? `<br>${lines}` : ''}</p>${g.usual ? g.week >= g.usual ? `<button type="button" class="met" data-a="shareGoal" data-id="${id}">${pic.ic('star')}Weekly goal reached. Share</button>` : `<p class="sub">${plural(g.usual - g.week, 'more line')} to the weekly goal</p>` : ''}</div>
+   <div class="card k-slips"><p class="lbl">${chip('cross')}Mistakes and stops</p><b class="num">${x ? per(t) : f1(per(t))}<small> ${x ? 'in this lesson' : 'in each lesson'}</small></b><p class="sub">Fewer is better${prev ? `<br>${change(per(t), per(prev), .3, `More than ${before}`, `Fewer than ${before}`)} (${f1(per(prev))})` : ''}</p></div></div>`;
+  const parts = `<h3 class="sec">The five parts of the lesson</h3><div class="parts">${ACT.map(([k, name, help]) => { const d = t.did[k], v = t[k], w = v != null ? gword(v) : d ? 'Done' : used(k) ? 'Not done' : 'Not started yet', weak = used(k) && (v != null ? v < 2.5 : !d);
+    return `<button type="button" class="card part k-${k}" data-a="act" data-v="${k}" data-id="${id}">${chip(k)}<span class="pn"><b>${name}</b><small>${help}</small></span><span class="pg${weak ? ' weak' : ''}">${w}</span>${lvl(v, d)}<span class="sub">${x ? esc(k === 'cal' || !d ? '' : whereOf(x, k)) : [used(k) ? 1 - d / t.n >= .2 ? `<b class="weak">Missed on ${t.n - d} of ${t.n} days</b>` : `Done on ${d} of ${t.n} days` : '', d ? change(v, prev?.[k], .3, `Better than ${before}`, `Lower than ${before}`) : ''].filter(Boolean).join('<br>')}</span></button>`; }).join('')}</div>`;
+  return `${top}${verdictCard(t, used, f, unit, words)}${focusCards(s.id, f, marks, mode === 'day' ? 'Practise this at home' : 'Focus on this at home', fam)}${stats}${parts}`;
+}
+const chip = k => `<span class="chp">${pic.ic(k)}</span>`;
+/* one sentence and a four-step scale: how it went, what is strongest, what needs care */
+const VERDICT = { Excellent:['An excellent','very well'], Good:['A good','well'], Average:['An average','fairly well'], 'Needs help':['A difficult','with some difficulty'] };
+function verdictText(t, used, f, unit){
+  const o = overall(t, used) ?? 3, w = gword(o), strong = ACT.filter(([k]) => used(k) && (t[k] ?? 0) >= 2.5 && !f.some(y => y.k === k)).sort((p, q) => t[q[0]] - t[p[0]]).slice(0, 2).map(p => p[1]);
+  return { w, big: unit ? `${VERDICT[w][0]} ${unit}` : `Doing ${VERDICT[w][1]} overall`, strong: strong.length ? `<b>${strong.join('</b> and <b>')}</b> ${strong.length > 1 ? 'are' : 'is'} going best.` : '', care: f.length ? `<b>${f[0].name}</b> ${/s( \(|$)/.test(f[0].name) ? 'need' : 'needs'} the most attention.` : 'Keep the same routine.' };
+}
+const scale = w => `<div class="scale" aria-hidden="true">${['Needs help','Average','Good','Excellent'].map((n, i) => `<span class="s${i}${n === w ? ' on' : ''}"><i></i>${n}</span>`).join('')}</div>`;
+function verdictCard(t, used, f, unit, words){
+  const v = verdictText(t, used, f, unit);
+  return `<div class="card vcard"><div><h3>${v.big}</h3><p>${v.strong} ${v.care}</p></div>${scale(v.w)}${words}</div>`;
+}
+/* at most three weak areas: what it is, how we know, and one thing to do at home */
+function focusCards(sid, f, marks, title, fam){
+  const id = esc(sid); if (!f.length) return '';
+  return `<h3 class="sec">${title}</h3><div class="foc n${f.length}">${f.map((y, i) => { const some = marks.some(m => m.kind === y.k), part = ACT.some(a => a[0] === y.k);
+    return `<div class="card fcard"><p class="lbl">${chip(y.icon)}<span><b>${y.name}</b><small>${y.why}</small></span>${!i && f.length > 1 ? '<em>Start here</em>' : ''}</p><p class="todo">${y.home}</p>${some ? `<button type="button" data-words="${y.k}" data-sid="${id}">${fam ? 'Practise the words' : 'See the words'}</button>` : part ? `<button type="button" data-a="act" data-v="${y.k}" data-id="${id}">See how it went</button>` : y.k === 'days' ? '<button type="button" data-a="stab" data-v="lessons">See the calendar</button>' : quranOn() ? `<button type="button" data-go="q-${id}">Open the Quran</button>` : ''}</div>`; }).join('')}</div>`;
 }
 /* Where the mistakes are: the marked pages in small, with the words in the colours of the pens */
 function marksCard(s, r){
@@ -712,10 +750,10 @@ function progressCard(s, r){
   const maxL = Math.max(1, ...B.map(b => b.lines)), cols = `grid-template-columns:repeat(${n},minmax(0,1fr))`;
   return `<div class="card prog"><h3>Progress over time</h3>${seg('progMode', [['year','Year'],['month','Month'],['week','Week']], mode)}
    <div class="verdict v-${kind}"><span class="vi">${pic.ic(kind==='up'?'up':kind==='help'?'hand':kind==='steady'?'level':'clock')}</span><b>${head}</b></div>
-   <p class="ptitle">New lines each ${unit}</p>
+   <div class="two"><div><p class="ptitle">New lines each ${unit}</p>
    <div class="wbars" style="${cols}">${B.map(b => `<div class="wb ${b.now?'now':''}"><span class="wv">${b.days ? b.lines : ''}</span><i style="height:${b.days ? Math.max(4, b.lines/maxL*100) : 0}%"></i></div>`).join('')}</div>
    <div class="wlabels" style="${cols}">${B.map(b => `<span>${esc(b.label)}</span>`).join('')}</div>
-   ${pic.line(B.map(b => b.mis)) ? `<p class="ptitle">Mistakes a lesson <span class="muted">(lower is better)</span></p>${pic.line(B.map(b => b.mis))}` : ''}
+   </div>${pic.line(B.map(b => b.mis)) ? `<div><p class="ptitle">Mistakes a lesson <span class="muted">(lower is better)</span></p>${pic.line(B.map(b => b.mis))}<div class="wlabels" style="${cols}">${B.map(b => `<span>${esc(b.label)}</span>`).join('')}</div></div>` : ''}</div>
    <details class="inw"><summary>Read it in words</summary><p>${why.join(' ')} Mistakes here include atkan and tajweed. A ${unit} with no class shows no bar.</p></details></div>`;
 }
 
