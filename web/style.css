@@ -230,3 +230,9 @@ nav a{flex:none}.bar h2.grow{flex:1 0 auto;max-width:100%}
 .wb .wv{font-size:13px;font-weight:700;margin-bottom:3px}
 .wlabels span{font-size:12px;color:var(--muted);text-align:center;line-height:1.2;padding-top:4px}
 .wmis .wm{text-align:center;font-weight:700;font-size:14px;border-radius:8px;padding:6px 0;background:color-mix(in srgb,var(--g1) calc(var(--m)*45%),transparent)}
+
+/* ---------- passwords ---------- */
+.pw{position:relative;display:block}
+.pw input{width:100%;padding-right:64px}
+.pw .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:4px 10px;font-size:13px;min-height:0;border-radius:8px;background:transparent;border:1px solid var(--line);color:var(--muted)}
+.pwreq .row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:8px}

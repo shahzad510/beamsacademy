@@ -12,9 +12,13 @@
 4. Same again with `migrations/0003_sessions_streaks.sql` (tarjama, writing, attendance, holidays, streaks, star wall).
 5. Same again with `migrations/0004_quran_marks.sql` (mistakes marked on the 16-line Quran).
 6. Same again with `migrations/0005_notes_feedback.sql` (teachers' daily notes for parents; feedback to teachers and private messages to the principal).
-7. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
+7. Same again with `migrations/0006_fees.sql` (fees).
+8. Same again with `migrations/0007_password_help.sql` (usernames for teachers, "Forgot password" requests to the principal).
+9. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
 
-## 3. Add the kids' login function
+## 3. Add the login function (student and teacher usernames)
+Whenever this file changes, open the function, press **Code**, replace everything with the new file, and press **Deploy** again.
+
 1. Left menu: **Edge Functions**, then **Deploy a new function**, then **Via editor**.
 2. Name it `manage-login`, paste all of `functions/manage-login/index.ts`, press **Deploy**.
 3. Open the function's **Details** (settings) and turn **off** "Verify JWT with legacy secret", then save. The function checks who is calling by itself, and the legacy check blocks the new-style keys.
