@@ -246,3 +246,6 @@ nav a{flex:none}.bar h2.grow{flex:1 0 auto;max-width:100%}
 .mword.k-atkan{border-left-color:var(--gold)}.mword.k-tajweed{border-left-color:var(--g2)}
 .mword .ar{font:400 26px/1.9 IndoPak;flex:none}
 .focus{margin:4px 0 0;padding-left:20px}.focus li{margin:4px 0;line-height:1.5}
+
+/* announcements from the principal */
+.ann{margin-bottom:16px}.ann>h3{margin-top:0}.ann .bar{margin:0}.ann .note1+.bar{margin-top:12px}.ann>p{margin:10px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.ann .note1 p{overflow-wrap:anywhere}.ann p[dir]{unicode-bidi:plaintext;text-align:start}
