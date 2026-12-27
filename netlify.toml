@@ -3,8 +3,4 @@
   # Skip a deploy (and its credits) when nothing in the website changed
   ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- web/ netlify.toml"
 
-[[headers]]
-  for = "/*"
-  [headers.values]
-    X-Content-Type-Options = "nosniff"
-    Referrer-Policy = "strict-origin-when-cross-origin"
+# Response headers are in web/_headers, which Netlify and Cloudflare both read.
