@@ -216,6 +216,10 @@ a.item:hover{background:light-dark(#f9fbf9,#16231e)}
 .focus{margin:0;padding:14px 18px 14px 36px;border-radius:14px;background:var(--gold2)}.focus li{margin:5px 0;line-height:1.5}
 @media(max-width:600px){:is(.wbars,.wlabels,.wmis)[style*="repeat(12"]{gap:3px}.wlabels[style*="repeat(12"] span{font-size:11px}[style*="repeat(12"] :is(.wm,.wv){font-size:11px}}
 
+/* announcements from the principal. dir="auto" keeps Urdu right to left */
+.hb{display:flex;flex-wrap:wrap;gap:0 10px}.hero .hb button.pri{background:#ffffff1f;color:#fff}.hero .hb button.pri:hover{background:#ffffff33}
+.ann{margin-bottom:16px}.ann .bar{margin:0}.ann .note1+.bar{margin-top:14px}.ann>p{margin:12px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.ann .note1 p{overflow-wrap:anywhere}.ann p[dir]{unicode-bidi:plaintext;text-align:start}
+
 /* ---------- register: big, quick taps ---------- */
 .reg{display:grid;gap:14px}
 .regc{transition:box-shadow .15s}.regc.dirty{box-shadow:0 0 0 2px var(--lit),var(--shadow)}

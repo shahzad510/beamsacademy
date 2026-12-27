@@ -15,7 +15,8 @@
 7. Same again with `migrations/0006_fees.sql` (fees).
 8. Same again with `migrations/0007_password_help.sql` (usernames for teachers, "Forgot password" requests to the principal).
 9. Same again with `migrations/0008_tajweed_count.sql` (a tajweed-mistakes counter in the register).
-10. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
+10. Same again with `migrations/0009_announcements.sql` (announcements from the principal).
+11. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
 
 ## 3. Add the login function (student and teacher usernames)
 Whenever this file changes, open the function, press **Code**, replace everything with the new file, and press **Deploy** again.

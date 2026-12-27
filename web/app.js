@@ -22,6 +22,7 @@ const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: 
 /* ---------- state ---------- */
 let mz = null;             // the 16-line Quran (mushaf.js)
 let fees = null;           // fees (fees.js)
+let ann = null;            // announcements (announcements.js)
 let me = null;             // profile row of the signed-in person
 let ui = {};               // remembered choices
 let route = '';
@@ -60,7 +61,7 @@ async function loadAll(){
     D.links = await q(sb.from('parent_students').select('*'), 'Loading parents');
     D.pwreq = (await sb.from('password_requests').select('*').is('done_at', null).order('created_at')).data || [];
   }
-  await fees.load();
+  await fees.load(); await ann.load();
   if (!isS() && !isPa()) { const { data } = await sb.from('lessons').select('student_id').eq('lesson_date', today()); D.doneToday = (data || []).map(x => x.student_id); }
   if (!isS()) { const fb = await sb.from('feedback').select('*').order('created_at', { ascending:false }).limit(300); D.feedback = fb.error ? [] : fb.data; }
   if (isPa() && D.students.length) {
@@ -112,7 +113,7 @@ const gword = g => g == null ? 'No data yet' : g >= 3.5 ? 'Excellent' : g >= 2.5
 const IC = { overview:'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z', register:'M10 6h10M10 12h10M10 18h10M3.500 6l1.500 1.500L7.500 5M3.500 12l1.500 1.500 2.500-2.500M3.500 18l1.500 1.500 2.500-2.500',
   students:'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-3.300 2.700-5.500 6-5.500s6 2.200 6 5.500M16 4.800a3.500 3.500 0 0 1 0 6.500M18 15c2 .8 3 2.500 3 5', classes:'M4 5a1 1 0 0 1 1-1h5v7H4zM14 4h5a1 1 0 0 1 1 1v6h-6zM4 15h6v5H5a1 1 0 0 1-1-1zM14 15h6v4a1 1 0 0 1-1 1h-5z',
   teachers:'M3 9.500L12 5l9 4.500-9 4.500zM7 12v4.500c0 1.300 2.300 2.500 5 2.500s5-1.200 5-2.500V12M21 9.500V15', calendar:'M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 10.500h16M8 3.500V7M16 3.500V7', fees:'M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 7l11-3v3M20 11h-4a2 2 0 0 0 0 4h4',
-  feedback:'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.500 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', people:'M12 3.500l7 2.500v5.500c0 4.200-2.900 7.400-7 9-4.100-1.600-7-4.800-7-9V6zM9 12l2.200 2.200L15.200 10', more:'M5 12h.01M12 12h.01M19 12h.01', quran:'M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13' };
+  feedback:'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.500 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', people:'M12 3.500l7 2.500v5.500c0 4.200-2.900 7.400-7 9-4.100-1.600-7-4.800-7-9V6zM9 12l2.200 2.200L15.200 10', announcements:'M4 10v4a1 1 0 0 0 1 1h3l8 4.500V4.500L8 9H5a1 1 0 0 0-1 1zM8 15l1 5h2.500M19 9.500a3.500 3.500 0 0 1 0 5', more:'M5 12h.01M12 12h.01M19 12h.01', quran:'M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13' };
 const ic = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
 const av = name => { const w = String(name || '?').replace(/^(qari|qaria|hafiz|hafiza|ustadha?|ustaad|ustad|mr|mrs|ms|maulana)\.?\s+/i, '').split(/\s+/), n = (w[0]?.[0] || '') + (w.length > 1 ? w[w.length-1][0] || '' : '');
   return `<span class="av t${[...String(name)].reduce((a,c) => a + c.charCodeAt(0), 0) % 4}" aria-hidden="true">${esc(n.toUpperCase())}</span>`; };
@@ -258,7 +259,7 @@ async function start(){
   } catch (e) { console.error(e); gate(`<div class="login"><h2>Could not load</h2><p>${esc(e.message||e)}</p><button class="pri" onclick="location.reload()">Try again</button></div>`); }
   finally { starting = false; }
 }
-async function signOut(){ saveUi(); mz.reset(); fees.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
+async function signOut(){ saveUi(); mz.reset(); fees.reset(); ann.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
 $('#signOut').onclick = signOut;
 $('#myPw').onclick = () => changePassword(false);
 function changePassword(first){
@@ -299,7 +300,7 @@ function allowed(r){
   if (isS()) return r === 'me';
   if (r.startsWith('s-')) return !!stu(r.slice(2));
   if (isPa()) return r === 'kids';
-  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback','fees'].includes(r));
+  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback','fees','announcements'].includes(r));
 }
 
 /* ---------- views ---------- */
@@ -307,8 +308,9 @@ function vOverview(){
   const ids = myClassIds(), st = visibleStudents().filter(s => s.status === 'active' && cls(s.class_id)), all = visibleStudents().filter(s => s.status === 'active'), cl = D.classes.filter(c => !ids || ids.includes(c.id));
   const got = new Set(D.doneToday), n = st.filter(s => got.has(s.id)).length, pending = D.profiles.filter(p => p.role === 'pending').length, off = isOffDay(today());
   const day = new Date().toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long' });
-  return `${cl.length ? `<section class="hero"><div>${hello()}<p class="hs">${day}. ${off ? 'No class today.' : n >= st.length && n ? 'Every lesson is recorded, alhamdulillah.' : `${st.length - n} student${st.length - n === 1 ? ' is' : 's are'} still to be recorded.`}</p><button data-go="register">Open register</button></div>
-    ${rays(n, st.length, 0, `${n} of ${st.length}`, 'recorded today')}</section>` : `<div class="bar"><h2 class="grow">${isP() ? 'Overview' : 'Home'}</h2></div>`}
+  return `${cl.length ? `<section class="hero"><div>${hello()}<p class="hs">${day}. ${off ? 'No class today.' : n >= st.length && n ? 'Every lesson is recorded, alhamdulillah.' : `${st.length - n} student${st.length - n === 1 ? ' is' : 's are'} still to be recorded.`}</p><div class="hb"><button data-go="register">Open register</button>${ann.button()}</div></div>
+    ${rays(n, st.length, 0, `${n} of ${st.length}`, 'recorded today')}</section>` : `<div class="bar"><h2 class="grow">${isP() ? 'Overview' : 'Home'}</h2>${ann.button()}</div>`}
+   ${ann.home()}
    ${isP() ? pwReqCard() : ''}
    ${isP() && pending ? `<div class="alert"><b class="grow">${pending} new account${pending>1?'s are':' is'} waiting for your approval</b><button class="pri" data-go="people">Review</button></div>` : ''}
    ${isP() && !D.students.length ? `<div class="empty"><h3>Start here</h3><p>1. Add teachers. 2. Make classes and give each a teacher. 3. Add students and put them in classes. 4. Give each teacher a username and password in their teacher record (press Edit).</p><button class="pri" data-go="teachers">Go to teachers</button></div>` : ''}
@@ -387,6 +389,7 @@ function vPeople(){
 function vKids(){
   const kids = D.students.sort(byName);
   return `<div class="bar"><h2 class="grow">My children</h2>${fees.ready() && kids.length ? '<button class="pri" data-fee="send">Send fee</button>' : ''}<button data-a="feedback">Send feedback</button></div>
+  ${ann.home()}
   ${fees.reminder()}
   ${kids.length ? `<div class="duo">${kids.map(s => { const n = D.latestNote[s.id], p = +s.paras_done || 0; return `<a class="card kid" href="#s-${esc(s.id)}"><div class="hero"><div><h2>${esc(s.name)}</h2><p class="hs" style="margin-inline:auto">${esc(cls(s.class_id)?.name || '')}</p></div>${rays(p, 30, p + 1, p, 'of 30 paras')}</div><div class="in">${n ? `<div class="note1 ${n.note_date === today() ? 'today' : ''}"><span class="nd">Teacher's note · ${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>` : '<p class="muted" style="margin:0">No notes from the teacher yet.</p>'}<span class="go">See ${esc((s.name||'').split(' ')[0])}'s progress →</span></div></a>`; }).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
   ${D.feedback.length ? `<h3 class="sec">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
@@ -440,6 +443,7 @@ function vStudent(id){
     <div class="streak">${flame(44)}<div><b>${st.cur} day${st.cur===1?'':'s'} in a row</b><div class="track"><i style="width:${Math.min(100, st.cur/goal*100)}%"></i></div><small>${goal - st.cur} more to reach ${goal}. Best ever: ${st.best}.</small></div></div>
     ${st.cur >= 3 ? `<button class="sm ghost" data-a="shareStreak" data-id="${esc(id)}">Share this streak</button>` : ''}</div>
    ${rays(done, 30, cur, done, `of 30 paras memorised${cur > done && cur <= 30 ? `<br>Now on Para ${cur}` : ''}`)}</section>
+  ${isS() ? ann.home() : ''}
   ${fees.reminder(id)}
   <div class="seg" role="group" aria-label="Sections">${T.map(([v,t]) => `<button class="${tab===v?'on':''}" aria-pressed="${tab===v}" data-a="stab" data-v="${v}">${t}</button>`).join('')}</div>
   ${panes[tab]()}`;
@@ -944,7 +948,7 @@ function awardForm(sid, aid){
 
 /* ---------- routing and render ---------- */
 function navHtml(){
-  const items = isS() ? [['me','My progress'], ...(quranOn() ? [['q-' + me.student_id,'Quran','quran']] : [])] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['fees','Fees'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['feedback','Feedback'],['people','Accounts']] : [['overview','Home'],['register','Register'],['students','Students'],['feedback','Messages']];
+  const items = isS() ? [['me','My progress'], ...(quranOn() ? [['q-' + me.student_id,'Quran','quran']] : [])] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['fees','Fees'],['announcements','Announcements'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['feedback','Feedback'],['people','Accounts']] : [['overview','Home'],['register','Register'],['students','Students'],['feedback','Messages']];
   const cur = isS() ? route : /^[sq]-/.test(route) ? (isPa() ? 'kids' : 'students') : route, many = items.length > 5;
   const news = h => h==='people'&&(D.profiles.some(p=>p.role==='pending')||(D.pwreq||[]).length)||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting(), dot = '<i class="dot" role="img" aria-label="Something new"></i>';
   return items.map(([h,t,i], n) => `<a href="#${esc(h)}" class="${cur===h?'on':''}${many && n > 3 ? ' x' : ''}"${cur===h?' aria-current="page"':''}>${ic(i || (h === 'me' || h === 'kids' ? 'overview' : h))}<span>${t}</span>${news(h) ? dot : ''}</a>`).join('')
@@ -958,7 +962,7 @@ function render(){
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
   $('#nav').innerHTML = navHtml(); $('#nav').className = $('#nav').querySelectorAll('a').length < 2 ? 'one' : '';
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
-  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : vOverview();
+  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : h === 'announcements' ? ann.view() : vOverview();
   if (h.startsWith('q-')) mz.mount();
 
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
@@ -980,6 +984,7 @@ $('#main').addEventListener('click', async e => {
   const stp = e.target.closest('[data-step]'); if (stp) { const row = REG.rows[stp.dataset.step]; const f = stp.dataset.f || 'mistakes'; row[f] = Math.max(0, (+row[f] || 0) + +stp.dataset.d); REG.dirty.add(stp.dataset.step); render(); return; }
   if (e.target.closest('#regSave')) { saveRegister(); return; }
   const fe = e.target.closest('[data-fee]'); if (fe) { fees.click(fe); return; }
+  const an = e.target.closest('[data-ann]'); if (an) { ann.click(an); return; }
   const b = e.target.closest('[data-a]'); if (!b) return; const id = b.dataset.id, P = isP(), T = P || isT();
   if (b.dataset.a === 'shareAward') { const a = (D.awards[id]||[]).find(x => x.id === b.dataset.aid), s = stu(id);
     shareDialog({ title: a.title, sub: a.para ? 'Para ' + a.para + ' memorised, alhamdulillah.' : 'Well done, keep it up!', name: (s.name||'').split(' ')[0], date: a.awarded_on, kind: a.kind, link: a.is_public ? shareUrl(a.share_code) : null }); return; }
@@ -1014,6 +1019,7 @@ $('#main').addEventListener('change', async e => {
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
 fees = window.makeFees({ sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh, nice, av });
+ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome: () => route === home() || route === 'announcements', render: () => render(), refresh });
 mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,
   afterSave: async sids => {

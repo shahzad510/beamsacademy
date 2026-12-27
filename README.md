@@ -7,6 +7,7 @@ log, learning curve, classes, teachers, parents, awards with share links.
   publishable key are in `web/config.js`.
 - `supabase/migrations/0001_init.sql` database tables and security rules.
 - `supabase/migrations/0006_fees.sql` fees: payments, private screenshots, late reminders. Screens are in `web/fees.js`.
+- `supabase/migrations/0009_announcements.sql` announcements from the principal. Screens are in `web/announcements.js`.
 - `supabase/functions/manage-login/` makes kids' username + PIN logins.
 - `supabase/SETUP.md` setup steps.
 - `netlify.toml` Netlify serves the `web/` folder.
