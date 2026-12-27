@@ -12,7 +12,7 @@ const PARA_Q = 'الٓمّٓ|سَیَقُوْلُ|تِلْكَ الرُّسُل�
 const QD = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const pn = p => +p + (meta || store.get('zia-qmeta') || { offset: 1 }).offset; // the number printed on the academy's page
 
-let meta = null, hist = {}, S = null; // S: what is open now {sid, page, mode, zoom, hide, shown, rec}
+let meta = null, hist = {}, tests = {}, testsOn = true, S = null; // S: what is open now {sid, page, mode, zoom, hide, shown, rec}
 const files = {};
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
 const lastKey = () => 'zia-last-' + userId(), planKey = sid => 'zia-plan-' + userId() + '-' + sid;
@@ -54,24 +54,32 @@ async function getTar(p){ const i = fileOf(p); return getFile(i, 'tarjama', meta
 /* ---------- history and weak words ---------- */
 async function loadHist(sid, force){
   if (hist[sid] && !force) return hist[sid];
-  const { data, error } = await sb.from('recitations').select('*, word_marks(*)').eq('student_id', sid).order('heard_at', { ascending: false }).limit(300);
+  const [{ data, error }, t] = await Promise.all([
+    sb.from('recitations').select('*, word_marks(*)').eq('student_id', sid).order('heard_at', { ascending: false }).limit(300),
+    sb.from('mark_tests').select('*').eq('student_id', sid).order('heard_at', { ascending: false }).limit(300)]);
   if (error) throw error;
+  // the table is missing until 0010 is run: everything else works without it
+  testsOn = !(t.error && ['42P01', 'PGRST205'].includes(t.error.code)); if (t.error && testsOn) throw t.error;
+  tests[sid] = t.data || [];
   return hist[sid] = data;
 }
-/* newest first. A word is weak until CLEAN later recitations of its page had no mark on it */
-function weak(sid){
-  const out = {}, clean = {};
-  for (const r of hist[sid] || []) {
-    const here = {};
-    for (const m of r.word_marks) here[m.surah + ':' + m.ayah + ':' + m.word] = m;
-    for (const k in here) { const m = here[k]; if (out[k]) { out[k].n++; continue; }
-      const c = (clean.list || []).filter(x => m.page >= x[0] && m.page <= x[1]).length;
-      out[k] = { ...m, key: k, n: 1, clean: c, left: CLEAN - c }; }
-    (clean.list = clean.list || []).push([r.from_page, r.to_page]);
+/* Every word marked so far, by "surah:ayah:word". A word is still to fix until the teacher finds it right in a
+   revision test, or until CLEAN later recitations of its page had no mark on it. A wrong answer in a test starts the count again. */
+function marked(sid){
+  const out = {}, at = x => Date.parse(x.heard_at), said = {}, after = [];
+  for (const t of tests[sid] || []) for (const x of t.results) (said[x.k] ||= []).push({ ok: x.ok, at: at(t), date: t.tested_on });
+  for (const r of hist[sid] || []) { // newest first
+    for (const m of r.word_marks) { const k = m.surah + ':' + m.ayah + ':' + m.word;
+      if (out[k]) { out[k].n++; continue; }
+      const test = (said[k] || []).find(x => x.at > at(r)), from = test ? test.at : at(r);
+      const seen = after.filter(x => x.at > from && m.page >= x.a && m.page <= x.b), clean = seen.length;
+      const how = test?.ok ? 'test' : clean >= CLEAN ? 'clean' : '';
+      out[k] = { ...m, key: k, n: 1, date: r.lesson_date, session: r.session, test, how, cleared: how === 'test' ? test.date : how ? seen[clean - CLEAN].date : null, left: how ? 0 : CLEAN - clean }; }
+    after.push({ a: r.from_page, b: r.to_page, at: at(r), date: r.lesson_date });
   }
-  for (const k in out) if (out[k].left <= 0) delete out[k];
   return out;
 }
+const weak = sid => Object.fromEntries(Object.entries(marked(sid)).filter(([, m]) => !m.how));
 
 /* ---------- saving, also with no internet ---------- */
 let sending = false;
@@ -80,8 +88,8 @@ async function flush(){
   try {
     let list = store.get(qKey()) || [], sent = new Set();
     for (const r of list) {
-      const { error } = await sb.rpc('save_recitation', { r });
-      if (error) { if (navigator.onLine) toast('A recitation is not saved yet: ' + error.message); continue; }
+      const { error } = r.results ? await sb.from('mark_tests').upsert(r, { onConflict: 'id', ignoreDuplicates: true }) : await sb.rpc('save_recitation', { r });
+      if (error) { if (navigator.onLine) toast((r.results ? 'A revision test' : 'A recitation') + ' is not saved yet: ' + error.message); continue; }
       sent.add(r.id); delete hist[r.student_id];
       store.set(qKey(), (store.get(qKey()) || []).filter(x => x.id !== r.id));
     }
@@ -104,7 +112,7 @@ async function mount(){
     await loadHist(me.sid).catch(() => { hist[me.sid] = hist[me.sid] || []; if ($('#mzMsg')) toast('Earlier marks could not be loaded.'); });
     if (S !== me || !$('#mz')) return;
     if (!me.page) me.page = (store.get(lastKey()) || {})[me.sid] || startPage(me.sid, 'sabaq');
-    await draw();
+    await draw(); if (me.jumped) { me.jumped = false; main.querySelector('.qw.hit')?.scrollIntoView({ block: 'center' }); }
   } catch (e) { const m = $('#mz'); if (m && S === me) m.innerHTML = `<div class="empty">${esc(e.message)}<p><button data-m="retry">Try again</button></p></div>`; }
 }
 function startPage(sid, ses){
@@ -143,7 +151,7 @@ async function draw(){
   const here = Object.values(wk).filter(m => m.page === p);
   const side = $('#mzPages') && pageEl(p) ? $('#mzPages').scrollLeft : 0; // a mark must not move a zoomed page
   $('#mz').innerHTML = `
-  <div class="mzbar"><a href="#${esc(backTo(me.sid))}">← ${first}</a>
+  <div class="mzbar"><a href="#${me.hit.size && me.back ? esc(me.back) : esc(backTo(me.sid))}">← ${me.hit.size && me.back ? 'Marked words' : first}</a>
    <button data-m="goto">Go to</button><button data-m="find">Search</button>
    </div>
   <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button>${rec ? '' : `<button class="sm ${me.lis ? 'on' : ''}" data-m="listen">Listen</button>`}<button class="sm" data-m="zoom" data-z="-1" aria-label="Make the page smaller">A−</button><button class="sm" data-m="zoom" data-z="1" aria-label="Make the page bigger">A+</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
@@ -155,8 +163,8 @@ async function draw(){
    : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${Object.entries(SES).map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.</span>${lastPages(me.sid, p)}</div>`
    : `<div class="card mzstart"><b>Test myself: hide</b><div class="chips">${HIDE.map((t, i) => `<button class="chip ${me.hide === i ? 'on' : ''}" data-m="hide" data-v="${i}" aria-pressed="${me.hide === i}">${t}</button>`).join('')}</div>
     <span class="muted" id="mzPeek">${peekText()}</span>${plan(me.sid).some(x => x.page === p) ? `<button data-m="done" data-p="${p}" class="${planDone(me.sid).includes(p) ? 'on' : ''}">${planDone(me.sid).includes(p) ? '✓ Revised today' : 'I have revised this page'}</button>` : ''}</div>`}
-  ${waiting() ? `<div class="alert" style="margin:12px 0 0"><b>${waiting()} recitation${waiting() > 1 ? 's' : ''} waiting to be sent.</b> <button class="sm" data-m="flush">Send now</button></div>` : ''}
-  ${!rec && here.length ? `<p class="note">Highlighted words had mistakes before. They fade with each clean recitation and clear after ${CLEAN}.${teach ? ' Press and hold one to change or remove it.' : ''}</p>` : ''}
+  ${waiting() ? `<div class="alert" style="margin:12px 0 0"><b>${waiting()} recitation${waiting() > 1 ? 's or tests' : ' or test'} waiting to be sent.</b> <button class="sm" data-m="flush">Send now</button></div>` : ''}
+  ${!rec && here.length ? `<p class="note">Highlighted words had mistakes before. They fade with each clean recitation and clear after ${CLEAN}, or when they are correct in a revision test.${teach ? ' Press and hold one to change or remove it.' : ''}</p>` : ''}
   ${teach && !rec && (hist[me.sid] || []).length ? `<details class="card" style="margin-top:12px"><summary>Recent recitations</summary>${hist[me.sid].slice(0, 8).map(r => `<div class="award"><div class="grow"><b>${SES[r.session]}</b>, ${r.from_page === r.to_page ? 'page ' + pn(r.from_page) : `pages ${pn(r.from_page)} to ${pn(r.to_page)}`}<br><span class="muted">${esc(r.lesson_date)}: ${r.mistakes} mistakes, ${r.atkan} stops</span></div><button class="sm dang" data-m="del" data-id="${esc(r.id)}">Remove</button></div>`).join('')}</details>` : ''}`;
   fit(); zoomButtons(); $('#mzPages').scrollLeft = side;
   if (typeof wasTop === 'number' && pageEl(p)) scrollBy({ top: pageEl(p).getBoundingClientRect().top - wasTop, behavior: 'instant' });
@@ -456,15 +464,36 @@ function plan(sid){
 const planDone = sid => { const x = store.get(planKey(sid)); return x && x.d === today() ? x.done : []; }; // kept on this phone, new each day
 const planTick = (sid, p) => { const d = planDone(sid); store.set(planKey(sid), { d: today(), done: d.includes(p) ? d.filter(x => x !== p) : [...d, p] }); };
 
+function markedLine(sid){
+  const all = Object.values(marked(sid)), fix = all.filter(m => !m.how).length; if (!all.length) return '';
+  return `<div class="award" style="border:0;padding-top:0"><div class="grow"><b>${fix ? `${fix} marked word${fix > 1 ? 's' : ''} to fix` : 'All marked words are cleared. Ma sha Allah!'}</b><br><span class="muted">${all.length - fix} cleared</span></div><button class="sm" data-go="w-${esc(sid)}">${canMark() ? 'See or test them' : 'See and practise'}</button></div>`;
+}
 /* practice card on the student's page */
 function card(sid){
   if (!hist[sid]) { loadHist(sid).catch(() => { hist[sid] = []; }).then(rerender); return ''; }
   const todo = plan(sid), done = planDone(sid), left = todo.filter(x => !done.includes(x.page)).length;
   return `<div class="card"><div class="bar" style="margin:0 0 8px"><h3 class="grow" style="margin:0">Quran practice</h3><button class="pri" data-go="q-${esc(sid)}">Open Quran</button></div>
-   ${todo.length ? `<p class="muted" style="margin:0 0 4px">${left ? `Today's revision: ${left} page${left > 1 ? 's' : ''} left` : "Today's revision is complete. Ma sha Allah!"}</p>${todo.map(x => { const d = done.includes(x.page); return `<div class="award"><div class="grow"><b>Page ${pn(x.page)}</b><br><span class="muted">${x.why}</span></div>${canMark() ? '' : `<button class="sm ${d ? 'on' : ''}" data-mdone="${x.page}" data-sid="${esc(sid)}" aria-pressed="${d}">${d ? '✓ Done' : 'Done'}</button>`}<button class="sm" data-mpage="${x.page}" data-sid="${esc(sid)}">Open</button></div>`; }).join('')}` : '<p class="muted" style="margin:0">The daily revision plan appears here after the first recitation is marked.</p>'}</div>`;
+   ${markedLine(sid)}${todo.length ? `<p class="muted" style="margin:0 0 4px">${left ? `Today's revision: ${left} page${left > 1 ? 's' : ''} left` : "Today's revision is complete. Ma sha Allah!"}</p>${todo.map(x => { const d = done.includes(x.page); return `<div class="award"><div class="grow"><b>Page ${pn(x.page)}</b><br><span class="muted">${x.why}</span></div>${canMark() ? '' : `<button class="sm ${d ? 'on' : ''}" data-mdone="${x.page}" data-sid="${esc(sid)}" aria-pressed="${d}">${d ? '✓ Done' : 'Done'}</button>`}<button class="sm" data-mpage="${x.page}" data-sid="${esc(sid)}">Open</button></div>`; }).join('')}` : '<p class="muted" style="margin:0">The daily revision plan appears here after the first recitation is marked.</p>'}</div>`;
 }
 main.addEventListener('click', e => { const b = e.target.closest('[data-mdone]'); if (b) { planTick(b.dataset.sid, +b.dataset.mdone); rerender(); } });
 main.addEventListener('click', e => { const b = e.target.closest('[data-mpage]'); if (!b) return; const sid = b.dataset.sid; if (!S || S.sid !== sid) view(sid); if (!S.rec) S.page = +b.dataset.mpage; location.hash = 'q-' + sid; });
+
+/* open the reader at one place, with these words shown */
+function openAt(sid, p, keys){
+  if (!S || S.sid !== sid) view(sid);
+  if (S.rec) { toast('Finish the recitation you started first.'); location.hash = 'q-' + sid; return; }
+  lisClose(); Object.assign(S, { page: p, auto: null, hide: 0, hit: new Set(keys), back: 'w-' + sid, jumped: true }); S.shown.clear(); location.hash = 'q-' + sid;
+}
+/* all the words of one ayah, also when it runs over to another page */
+async function ayahWords(s, a, p){
+  await getFont(); await getMeta(); const id = `${s}:${a}:`, on = async x => (await getPage(x)).flatMap(l => l.w || []).filter(w => w[0].startsWith(id));
+  let ws = await on(p); for (let x = p - 1; x > 0 && ws[0]?.[0] !== id + 1; x--) { const m = await on(x); if (!m.length) break; ws = [...m, ...ws]; }
+  for (let x = p + 1; x <= meta.pages; x++) { const m = await on(x); if (!m.length) break; ws.push(...m); }
+  return ws;
+}
+/* a finished revision test goes through the same waiting list as a recitation, so it is safe with no internet */
+async function saveTest(row){ if (!store.set(qKey(), [...(store.get(qKey()) || []), row])) return false; await flush(); return true; }
+async function removeTest(sid, id){ const { error } = await sb.from('mark_tests').delete().eq('id', id); if (error) throw error; delete hist[sid]; }
 
 const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 const credits = () => `<div class="bar"><h2 class="grow">Credits</h2></div><div class="card"><h3>16-line Quran</h3>
@@ -488,5 +517,7 @@ function place(sid, n){
   const inPara = last && last.to_page >= from && last.to_page <= to;
   return { pages: to - from + 1, from, at: inPara ? last.to_page - from + 1 : 0, on: inPara ? last.lesson_date : '' };
 }
-return { view, mount, card, place, credits, flush, wordsOf, pageNo: pn, surahName: s => SURAH[s - 1], reset: () => { lisClose(); S = null; hist = {}; } };
+return { view, mount, card, place, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
+  ayahName: (s, a) => +s > 1 ? `${SURAH[s - 1]} ${s}:${a}` : +a === 1 ? 'Al-Fatihah, Bismillah' : `Al-Fatihah 1:${a - 1}`, // as the print numbers them
+  reset: () => { lisClose(); S = null; hist = {}; tests = {}; } };
 };
