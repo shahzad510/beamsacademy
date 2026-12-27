@@ -39,10 +39,44 @@ const loginOfStudent = sid => { const p = D.profiles.find(p => p.role === 'stude
 /* DB row <-> app shape for lessons */
 const fromRow = r => ({ id:r.id, date:r.lesson_date, sabaqPara:r.sabaq_para, sabaq:r.sabaq, lines:r.lines, sabaqGrade:r.sabaq_grade, sabqi:r.sabqi, sabqiGrade:r.sabqi_grade,
   manzil:r.manzil, manzilGrade:r.manzil_grade, mistakes:r.mistakes, atkan:r.atkan, tajweed:r.tajweed, revision:r.revision, calligraphy:r.calligraphy, callNote:r.calligraphy_note, remarks:r.remarks,
-  status:r.status || 'present', tarjama:r.tarjama, tarjamaGrade:r.tarjama_grade, writingDone:r.writing_done, writingGrade:r.writing_grade });
+  status:r.status || 'present', portions:r.portions || {}, tarjama:r.tarjama, tarjamaGrade:r.tarjama_grade, writingDone:r.writing_done, writingGrade:r.writing_grade });
+/* ---------- exact portions (surah, ayat, pages) ---------- */
+const PT = window.makePortions({ esc });
+PT.load().then(ok => { if (ok && typeof render === 'function' && me) render(); });
+const PS = [['sabqi','Sabqi'],['sabaq','Sabaq'],['manzil','Manzil'],['tarjama','Tarjama']];
+const plab = (x, k, short) => PT.label(x?.portions?.[k], short);
+/* What was probably read today, from earlier lessons (newest first). */
+function suggest(prev, cur){
+  const sab = prev.map(p => p?.sabaq).filter(PT.ok), man = prev.map(p => p?.manzil).filter(PT.ok), out = {};
+  if (sab[0]) { const nx = PT.after(sab[0].to); if (nx) out.sabaq = { from: nx }; }
+  if (sab.length) out.sabqi = PT.span(sab.slice(0, 5));
+  if (man[0]) { const a = PT.printed(PT.pageOf(man[0].from)), b = PT.printed(PT.pageOf(man[0].to)), n = b - a + 1, nx = PT.byPages(b + 1, b + n); if (nx) out.manzil = nx; }
+  if (PT.ok(cur?.sabaq)) out.tarjama = cur.sabaq;
+  return out;
+}
+/* After picking the sabaq, fill in lines and para when the teacher left them empty. */
+async function autoSabaq(row){
+  const p = row.portions?.sabaq; if (!PT.ok(p)) return;
+  if (row.lines == null || row.autoLines) { const n = await PT.lines(p); if (n != null) { row.lines = n; row.autoLines = true; } }
+  if (!row.sabaqPara) row.sabaqPara = PT.paraOf(PT.pageOf(p.from));
+}
+function portionDialog(sid, sess){
+  const row = REG.rows[sid], sug = suggest(REG.prev?.[sid] || [], row.portions || {}), cur = row.portions?.[sess], name = PS.find(x => x[0] === sess)[1];
+  dlg.innerHTML = `<form method="dialog"><h3>${name} · ${esc(stu(sid)?.name || '')}</h3>
+   ${PT.picker(sess, cur || sug[sess], sug[sess] && !cur ? 'Suggested from earlier lessons. Change it if needed.' : '')}
+   ${sess === 'tarjama' && PT.ok(row.portions?.sabaq) ? `<p class="full"><button type="button" class="sm" id="pSame">Same as today's sabaq</button></p>` : ''}
+   <p class="err full" id="ferr"></p><div class="acts">${cur ? '<button type="button" class="dang" id="pClr" style="margin-right:auto">Clear</button>' : ''}<button type="button" id="fcan">Cancel</button><button class="pri">Save</button></div></form>`;
+  const f = dlg.querySelector('form'); PT.wire(f);
+  const put = async v => { row.portions = { ...(row.portions || {}) }; if (v) row.portions[sess] = v; else delete row.portions[sess]; if (sess === 'sabaq') await autoSabaq(row); REG.dirty.add(sid); dlg.close(); render(); };
+  f.onsubmit = async e => { e.preventDefault(); const v = PT.read(f.querySelector('[data-portion]')); if (v?.bad) { $('#ferr').textContent = 'Those ayat are not right. Check the numbers.'; return; } if (!v) { $('#ferr').textContent = 'Pick the surah and ayat, or press Cancel.'; return; } await put(v); };
+  $('#fcan').onclick = () => dlg.close();
+  if ($('#pClr')) $('#pClr').onclick = () => put(null);
+  if ($('#pSame')) $('#pSame').onclick = () => put(row.portions.sabaq);
+  dlg.showModal();
+}
 const toRow = (sid, d) => ({ student_id:sid, lesson_date:d.date, sabaq_para:d.sabaqPara, sabaq:d.sabaq, lines:d.lines, sabaq_grade:d.sabaqGrade, sabqi:d.sabqi, sabqi_grade:d.sabqiGrade,
   manzil:d.manzil, manzil_grade:d.manzilGrade, mistakes:d.mistakes, atkan:d.atkan, ...(d.tajweed != null ? { tajweed:d.tajweed } : {}), revision:d.revision, calligraphy:d.calligraphy, calligraphy_note:d.callNote, remarks:d.remarks,
-  status:d.status || 'present', tarjama:d.tarjama, tarjama_grade:d.tarjamaGrade, writing_done:d.writingDone, writing_grade:d.writingGrade });
+  status:d.status || 'present', ...(d.portions && Object.keys(d.portions).length ? { portions:d.portions } : {}), tarjama:d.tarjama, tarjama_grade:d.tarjamaGrade, writing_done:d.writingDone, writing_grade:d.writingGrade });
 
 async function q(p, what){ const { data, error } = await p; if (error) { toast((what||'Something went wrong')+': '+error.message); throw error; } return data; }
 
@@ -421,9 +455,9 @@ function vStudent(id){
    <div class="strip">${days.map(([ds,k]) => `<i class="k-${k}" title="${esc(nice(ds))}: ${k==='none'?'nothing recorded':k==='off'?'no class':k}"></i>`).join('')}</div>
    <div class="key"><span><i class="k-present"></i>Present (${cnt('present')})</span><span><i class="k-leave"></i>Leave (${cnt('leave')})</span><span><i class="k-absent"></i>Absent (${cnt('absent')})</span><span><i class="k-off"></i>No class</span><span><i class="k-none"></i>Not recorded</span></div></div>
   ${r.length ? `<div class="scroll"><table class="stack rec"><thead><tr><th>Date</th><th>Sabqi</th><th>Sabaq</th><th>Manzil</th><th>Tarjama</th><th>Calligraphy</th><th>Mistakes</th><th>Remarks</th>${canLog?'<th></th>':''}</tr></thead><tbody>${r.slice().reverse().slice(0, SHOWALL.has(id) ? 1e9 : 20).map(x => x.status !== 'present' ? `<tr><td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Lesson" colspan="6"><span class="pill st-${esc(x.status)}">${x.status==='leave'?'On leave':x.status==='absent'?'Absent':'Holiday'}</span></td><td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>` : `<tr>
-   <td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Sabqi">${esc(x.sabqi||'')}<br><span class="muted">${gtxt(x.sabqiGrade)}</span></td>
-   <td data-l="Sabaq">${x.sabaqPara?'Para '+esc(x.sabaqPara)+' ':''}${esc(x.sabaq||'')}${x.lines?'<br><span class="muted">'+esc(x.lines)+' lines · '+gtxt(x.sabaqGrade)+'</span>':''}</td>
-   <td data-l="Manzil">${esc(x.manzil||'')}<br><span class="muted">${gtxt(x.manzilGrade)}</span></td><td data-l="Tarjama">${esc(x.tarjama||'')}<br><span class="muted">${gtxt(x.tarjamaGrade)}</span></td>
+   <td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Sabqi">${plab(x,'sabqi') ? esc(plab(x,'sabqi')) : esc(x.sabqi||'')}<br><span class="muted">${gtxt(x.sabqiGrade)}</span></td>
+   <td data-l="Sabaq">${plab(x,'sabaq') ? esc(plab(x,'sabaq')) + (x.sabaqPara ? ' <span class="muted">(Para ' + esc(x.sabaqPara) + ')</span>' : '') : (x.sabaqPara?'Para '+esc(x.sabaqPara)+' ':'') + esc(x.sabaq||'')}${x.lines?'<br><span class="muted">'+esc(x.lines)+' lines · '+gtxt(x.sabaqGrade)+'</span>':''}</td>
+   <td data-l="Manzil">${plab(x,'manzil') ? esc(plab(x,'manzil')) : esc(x.manzil||'')}<br><span class="muted">${gtxt(x.manzilGrade)}</span></td><td data-l="Tarjama">${plab(x,'tarjama') ? esc(plab(x,'tarjama')) : esc(x.tarjama||'')}<br><span class="muted">${gtxt(x.tarjamaGrade)}</span></td>
    <td data-l="Calligraphy">${x.writingDone ? '✓ ' + gtxt(x.writingGrade) : x.writingDone === false ? 'Not done' : '–'}</td>
    <td data-l="Mistakes">${esc(x.mistakes ?? '')}${x.atkan?'<br><span class="muted">'+esc(x.atkan)+' stops</span>':''}</td>
    <td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>`).join('')}</tbody></table></div>` : `<div class="empty">No lessons yet.</div>`}
@@ -519,16 +553,19 @@ function summaryCard(s, r){
     const x = rows[0], t = tally(rows, marks);
     if (!x) head = isOffDay(day) ? `${F} had no class this day (weekly off or holiday).` : `Nothing was recorded for ${F} on this day yet.`;
     else if (x.status !== 'present') head = `${F} was ${x.status === 'leave' ? 'on approved leave' : 'absent'} this day.`;
-    else head = `${F} was present. Sabaq: <b>${plural(t.lines, 'new line')}</b>${parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ')' : ''}. Sabqi was <b>${gword(t.sabqi).toLowerCase()}</b> and manzil was <b>${gword(t.manzil).toLowerCase()}</b>. Tarjama ${t.tarjamaN ? 'was done' : 'was not done'}${t.tarjama != null ? ` (${gword(t.tarjama).toLowerCase()})` : ''}, and the Quran calligraphy of the sabaq ${t.wrote ? 'was done' : 'was not done'}. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b>, tajweed <b>${t.taj}</b>.`;
+    else { const pl = k => plab(x, k) ? ` (${esc(plab(x, k))})` : '';
+      head = `${F} was present. Sabaq: <b>${plural(t.lines, 'new line')}</b>${plab(x,'sabaq') ? ', ' + esc(plab(x,'sabaq')) : parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ')' : ''}. Sabqi${pl('sabqi')} was <b>${gword(t.sabqi).toLowerCase()}</b> and manzil${pl('manzil')} was <b>${gword(t.manzil).toLowerCase()}</b>. Tarjama ${t.tarjamaN ? 'was done' : 'was not done'}${t.tarjama != null ? ` (${gword(t.tarjama).toLowerCase()})` : ''}, and the Quran calligraphy of the sabaq ${t.wrote ? 'was done' : 'was not done'}. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b>, tajweed <b>${t.taj}</b>.`; }
     return summaryBody(s, mode, title, head, x && x.status === 'present' ? t : null, marks, x, first);
   }
   const days = mode === 'week' ? 7 : 30, from = addDays(today(), -(days - 1));
   rows = r.filter(x => x.date >= from); marks = allMarks.filter(m => m.date >= from);
   let classDays = 0; for (let d = from; d <= today(); d = addDays(d, 1)) if (!isOffDay(d)) classDays++;
   const t = tally(rows, marks), per = v => t.n ? f1(v / t.n) : '0';
+  t.spans = Object.fromEntries(PS.map(([k]) => [k, PT.span(t.pres.map(x => x.portions?.[k]))]));
+  const spanTxt = k => t.spans[k] ? ` (${esc(PT.label(t.spans[k]))})` : '';
   title = `<p class="muted" style="margin:0 0 8px">${mode === 'week' ? 'Last 7 days' : 'Last 30 days'}</p>`;
   if (!rows.length) head = `No lessons were recorded for ${F} in the ${mode === 'week' ? 'last 7 days' : 'last 30 days'}.`;
-  else head = `In the ${mode === 'week' ? 'last 7 days' : 'last 30 days'} ${F} was present <b>${t.n} of ${classDays}</b> days${t.leave ? ` (${t.leave} on leave)` : ''}${t.absent ? ` and missed <b>${t.absent}</b>` : ''}. Sabaq: <b>${plural(t.lines, 'new line')}</b> memorised${parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ' on average)' : ''}. Sabqi was <b>${gword(t.sabqi).toLowerCase()}</b> (done ${t.sabqiN} of ${t.n} days) and manzil was <b>${gword(t.manzil).toLowerCase()}</b> (done ${t.manzilN} of ${t.n} days). Tarjama of the sabaq was done on <b>${t.tarjamaN} of ${t.n}</b> days and the Quran calligraphy of the sabaq on <b>${t.wrote} of ${t.n}</b> days. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b> and tajweed mistakes <b>${t.taj}</b> (about ${per(t.mis + t.atk + t.taj)} a lesson).`;
+  else head = `In the ${mode === 'week' ? 'last 7 days' : 'last 30 days'} ${F} was present <b>${t.n} of ${classDays}</b> days${t.leave ? ` (${t.leave} on leave)` : ''}${t.absent ? ` and missed <b>${t.absent}</b>` : ''}. Sabaq: <b>${plural(t.lines, 'new line')}</b> memorised${t.spans.sabaq ? ', ' + esc(PT.label(t.spans.sabaq)) : parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ' on average)' : ''}. Sabqi${spanTxt('sabqi')} was <b>${gword(t.sabqi).toLowerCase()}</b> (done ${t.sabqiN} of ${t.n} days) and manzil${spanTxt('manzil')} was <b>${gword(t.manzil).toLowerCase()}</b> (done ${t.manzilN} of ${t.n} days). Tarjama of the sabaq was done on <b>${t.tarjamaN} of ${t.n}</b> days and the Quran calligraphy of the sabaq on <b>${t.wrote} of ${t.n}</b> days. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b> and tajweed mistakes <b>${t.taj}</b> (about ${per(t.mis + t.atk + t.taj)} a lesson).`;
   return summaryBody(s, mode, title, head, rows.length ? t : null, marks, null, first);
 }
 function summaryBody(s, mode, title, head, t, marks, x, first){
@@ -536,10 +573,10 @@ function summaryBody(s, mode, title, head, t, marks, x, first){
   return `<div class="card sumcard"><h3>Summary</h3>${seg('sumMode', [['day','Day'],['week','Week'],['month','Month']], mode)}${title}
    <p class="summary">${head}</p>
    ${t ? `<div class="sumgrid">
-     ${meterRow('Sabqi', 'revision of recent lessons' + (mode !== 'day' ? `, ${t.sabqiN} of ${t.n} days` : x?.sabqi ? ': ' + esc(x.sabqi) : ''), t.sabqi)}
-     ${meterRow('Sabaq', `${plural(t.lines, 'new line')}${parasTxt(t)}` + (x?.sabaq ? ': ' + esc(x.sabaq) : ''), t.sabaq)}
-     ${meterRow('Manzil', 'older paras' + (mode !== 'day' ? `, ${t.manzilN} of ${t.n} days` : x?.manzil ? ': ' + esc(x.manzil) : ''), t.manzil)}
-     ${meterRow('Tarjama', 'of the sabaq' + (mode !== 'day' ? `, ${t.tarjamaN} of ${t.n} days` : ''), t.tarjama, t.tarjamaN ? 'Done' : 'Not done')}
+     ${meterRow('Sabqi', 'revision of recent lessons' + (mode !== 'day' ? `, ${t.sabqiN} of ${t.n} days` : plab(x,'sabqi') ? ': ' + esc(plab(x,'sabqi')) : x?.sabqi ? ': ' + esc(x.sabqi) : ''), t.sabqi)}
+     ${meterRow('Sabaq', `${plural(t.lines, 'new line')}${parasTxt(t)}` + (plab(x,'sabaq') ? ': ' + esc(plab(x,'sabaq')) : x?.sabaq ? ': ' + esc(x.sabaq) : mode !== 'day' && t.spans?.sabaq ? ': ' + esc(PT.label(t.spans.sabaq)) : ''), t.sabaq)}
+     ${meterRow('Manzil', 'older paras' + (mode !== 'day' ? `, ${t.manzilN} of ${t.n} days` : plab(x,'manzil') ? ': ' + esc(plab(x,'manzil')) : x?.manzil ? ': ' + esc(x.manzil) : ''), t.manzil)}
+     ${meterRow('Tarjama', 'of the sabaq' + (mode !== 'day' ? `, ${t.tarjamaN} of ${t.n} days` : plab(x,'tarjama') ? ': ' + esc(plab(x,'tarjama')) : ''), t.tarjama, t.tarjamaN ? 'Done' : 'Not done')}
      ${meterRow('Calligraphy', 'Quran calligraphy of the sabaq' + (mode !== 'day' ? `, ${t.wrote} of ${t.n} days` : t.wrote ? ', done' : ', not done'), t.cal, t.wrote ? 'Done' : 'Not done')}
    </div>
    <div class="minis"><div><b>${t.mis}</b><span>mistakes</span></div><div><b>${t.atk}</b><span>atkan (stops)</span></div><div><b>${t.taj}</b><span>tajweed mistakes</span></div></div>` : ''}
@@ -691,7 +728,9 @@ function vRegister(){
       sb.from('lessons').select('*').in('student_id', kids.map(k => k.id)).eq('lesson_date', date),
       sb.from('lessons').select('student_id,sabaq_para,lesson_date').in('student_id', kids.map(k => k.id)).lt('lesson_date', date).not('sabaq_para','is',null).order('lesson_date', { ascending:false }).limit(kids.length * 8),
       sb.from('daily_notes').select('student_id,note').in('student_id', kids.map(k => k.id)).eq('note_date', date),
-    ]).then(([a, b, nt]) => {
+      sb.from('lessons').select('student_id,portions,lesson_date').in('student_id', kids.map(k => k.id)).lt('lesson_date', date).not('portions','is',null).order('lesson_date', { ascending:false }).limit(kids.length * 8),
+    ]).then(([a, b, nt, pp]) => {
+      REG.prev = {}; for (const x of pp.data || []) (REG.prev[x.student_id] = REG.prev[x.student_id] || []).push(x.portions);
       REG.rows = {}; REG.dirty = new Set(); REG.notes = {}; REG.noteDirty = new Set(); REG.key = key; REG.loading = false;
       for (const n of nt.data || []) REG.notes[n.student_id] = n.note;
       for (const k of kids) { const prev = (b.data||[]).find(x => x.student_id === k.id); REG.rows[k.id] = { date, status: 'present', sabaqPara: prev?.sabaq_para ?? null }; }
@@ -700,6 +739,8 @@ function vRegister(){
     });
     return '<p class="muted">Loading the register…</p>';
   }
+  const pbtn = (sid, sess, x) => { if (!PT.ready()) return ''; const v = plab(x, sess), sg = !v && suggest(REG.prev?.[sid] || [], x.portions || {})[sess];
+    return `<button type="button" class="pbtn ${v ? 'set' : ''}" data-pick="${esc(sid)}" data-sess="${sess}">${v ? esc(v) : sg && PT.ok(sg) ? `<span class="muted">Suggested: ${esc(PT.label(sg))}</span>` : '<span class="muted">+ Surah and ayat</span>'}</button>`; };
   const chips = (sid, k, val) => `<div class="chips" role="group">${[4,3,2,1].map(g => `<button type="button" class="chip g${g} ${val===g?'on':''}" data-reg="${esc(sid)}" data-k="${k}" data-v="${g}" title="${GR[g]}">${GR[g]}</button>`).join('')}</div>`;
   const filled = kids.filter(k => REG.rows[k.id]?.id || REG.dirty.has(k.id)).length;
   return `<div class="bar"><h2 class="grow">Class register</h2></div>
@@ -710,10 +751,10 @@ function vRegister(){
   <div class="reg">${kids.map(k => { const x = REG.rows[k.id] || {}; const pres = (x.status || 'present') === 'present'; return `<div class="card regc ${REG.dirty.has(k.id)?'dirty':''} ${x.id&&!REG.dirty.has(k.id)?'saved':''}">
    <div class="regh">${av(k.name)}<b>${esc(k.name)}${demoTag(k)}</b>${x.id && !REG.dirty.has(k.id) ? '<span class="ok">✓ Saved</span>' : ''}<div class="chips">${[['present','Present'],['absent','Absent'],['leave','Leave']].map(([v,t]) => `<button type="button" class="chip st ${(x.status||'present')===v?'on':''}" data-reg="${esc(k.id)}" data-k="status" data-v="${v}">${t}</button>`).join('')}</div></div>
    ${pres ? `<div class="regg">
-    <div class="f">Sabqi${chips(k.id,'sabqiGrade',x.sabqiGrade)}</div>
-    <div class="f">Sabaq<div class="rowin"><select data-regin="${esc(k.id)}" data-k="sabaqPara" aria-label="Para"><option value="">Para</option>${Array.from({length:30},(_,i)=>`<option value="${i+1}" ${+x.sabaqPara===i+1?'selected':''}>Para ${i+1}</option>`).join('')}</select><input type="number" min="0" inputmode="numeric" placeholder="Lines" value="${esc(x.lines??'')}" data-regin="${esc(k.id)}" data-k="lines" aria-label="Lines"></div>${chips(k.id,'sabaqGrade',x.sabaqGrade)}</div>
-    <div class="f">Manzil${chips(k.id,'manzilGrade',x.manzilGrade)}</div>
-    <div class="f">Tarjama${chips(k.id,'tarjamaGrade',x.tarjamaGrade)}</div>
+    <div class="f">Sabqi${pbtn(k.id,'sabqi',x)}${chips(k.id,'sabqiGrade',x.sabqiGrade)}</div>
+    <div class="f">Sabaq${pbtn(k.id,'sabaq',x)}<div class="rowin"><select data-regin="${esc(k.id)}" data-k="sabaqPara" aria-label="Para"><option value="">Para</option>${Array.from({length:30},(_,i)=>`<option value="${i+1}" ${+x.sabaqPara===i+1?'selected':''}>Para ${i+1}</option>`).join('')}</select><input type="number" min="0" inputmode="numeric" placeholder="Lines" value="${esc(x.lines??'')}" data-regin="${esc(k.id)}" data-k="lines" aria-label="Lines"></div>${chips(k.id,'sabaqGrade',x.sabaqGrade)}</div>
+    <div class="f">Manzil${pbtn(k.id,'manzil',x)}${chips(k.id,'manzilGrade',x.manzilGrade)}</div>
+    <div class="f">Tarjama${pbtn(k.id,'tarjama',x)}${chips(k.id,'tarjamaGrade',x.tarjamaGrade)}</div>
     <div class="f">Calligraphy of sabaq<div class="chips"><button type="button" class="chip ${x.writingDone===true?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="true">Written ✓</button><button type="button" class="chip ${x.writingDone===false?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="false">Not done</button></div>${x.writingDone ? chips(k.id,'writingGrade',x.writingGrade) : ''}</div>
     ${[['mistakes','Mistakes'],['atkan','Atkan (stops)'],['tajweed','Tajweed mistakes']].map(([f,t]) => `<div class="f">${t}<div class="rowin"><button type="button" class="chip" data-step="${esc(k.id)}" data-f="${f}" data-d="-1" aria-label="One less">−</button><input type="number" min="0" inputmode="numeric" value="${esc(x[f]??'')}" data-regin="${esc(k.id)}" data-k="${f}" aria-label="${t}"><button type="button" class="chip" data-step="${esc(k.id)}" data-f="${f}" data-d="1" aria-label="One more">+</button></div></div>`).join('')}
    </div>` : ''}
@@ -904,17 +945,25 @@ function parasForm(sid){
 function recordForm(sid, date){
   const recs = D.lessons[sid] || [], x = date ? recs.find(r => r.date === date) || {} : {}, last = recs.filter(r => r.sabaqPara)[recs.filter(r => r.sabaqPara).length-1] || {};
   const paraOpts = [['','—'], ...Array.from({length:30}, (_,i) => [i+1, 'Para '+(i+1)])];
+  const prev = recs.filter(r => r.date < (date || today()) && r.portions && Object.keys(r.portions).length).reverse().map(r => r.portions);
+  const cur = x.portions || {}, sug = suggest(prev, cur), pk = k => PT.ready() ? PT.picker(k, cur[k] || sug[k], sug[k] && !cur[k] ? 'Suggested from earlier lessons. Change it if needed.' : '') : '';
   open(`<h3>${date ? 'Edit lesson' : 'Log lesson'} · ${esc(stu(sid)?.name)}</h3>${field('date','Date',x.date || today(),'date')}
    ${select('status','Attendance',[['present','Present'],['absent','Absent'],['leave','On leave'],['holiday','Holiday']],x.status || 'present')}
-   <fieldset><legend>1. Sabqi (revision of recent lessons)</legend>${field('sabqi','What was read',x.sabqi)}${select('sabqiGrade','How well',gradeOpts,x.sabqiGrade)}</fieldset>
-   <fieldset><legend>2. Sabaq (new lesson recited)</legend>${select('sabaqPara','Para',paraOpts,x.sabaqPara ?? last.sabaqPara)}${field('sabaq','Surah / ayat',x.sabaq)}${field('lines','Lines',x.lines,'number')}${select('sabaqGrade','How well',gradeOpts,x.sabaqGrade)}</fieldset>
-   <fieldset><legend>3. Manzil (revision of older paras)</legend>${field('manzil','Paras read',x.manzil)}${select('manzilGrade','How well',gradeOpts,x.manzilGrade)}</fieldset>
-   <fieldset><legend>4. Tarjama (translation)</legend>${field('tarjama','What was covered',x.tarjama)}${select('tarjamaGrade','How well',gradeOpts,x.tarjamaGrade)}</fieldset>
+   <fieldset><legend>1. Sabqi (revision of recent lessons)</legend>${pk('sabqi')}${field('sabqi','Note (optional)',x.sabqi)}${select('sabqiGrade','How well',gradeOpts,x.sabqiGrade)}</fieldset>
+   <fieldset><legend>2. Sabaq (new lesson recited)</legend>${pk('sabaq')}${select('sabaqPara','Para',paraOpts,x.sabaqPara ?? last.sabaqPara)}${field('lines','Lines (filled in from the ayat if left empty)',x.lines,'number')}${field('sabaq','Note (optional)',x.sabaq)}${select('sabaqGrade','How well',gradeOpts,x.sabaqGrade)}</fieldset>
+   <fieldset><legend>3. Manzil (revision of older paras)</legend>${pk('manzil')}${field('manzil','Note (optional)',x.manzil)}${select('manzilGrade','How well',gradeOpts,x.manzilGrade)}</fieldset>
+   <fieldset><legend>4. Tarjama (translation of the sabaq)</legend>${PT.ready() && !cur.tarjama ? `<label class="chk full"><input type="checkbox" name="tarSame" checked>Same ayat as today's sabaq</label>` : ''}${pk('tarjama')}${field('tarjama','Note (optional)',x.tarjama)}${select('tarjamaGrade','How well',gradeOpts,x.tarjamaGrade)}</fieldset>
    <fieldset><legend>5. Writing the sabaq</legend>${select('writingDone','Written?',[['','—'],['true','Yes, written'],['false','Not done']],x.writingDone == null ? '' : String(x.writingDone))}${select('writingGrade','Neatness',gradeOpts,x.writingGrade)}</fieldset>
    <fieldset><legend>Mistakes</legend>${field('mistakes','Mistakes',x.mistakes,'number')}${field('atkan','Stops (atkan)',x.atkan,'number')}${field('calligraphy','Calligraphy /10',x.calligraphy,'number')}</fieldset>
    <label class="full">Remarks on the lesson <span class="muted">(the student can see these)</span><textarea name="remarks">${esc(x.remarks||'')}</textarea></label>
    <label class="full">Note for parents <span class="muted">(parents and principal only)</span><textarea name="pnote" maxlength="2000">${esc((D.notes[sid] || []).find(n => n.note_date === (x.date || today()))?.note || '')}</textarea></label>`,
-   async d => { const pnote = d.pnote; delete d.pnote; clean(d); if (!d.date) return 'Date is needed.';
+   async (d, f) => { const pnote = d.pnote, tarSame = d.tarSame; delete d.pnote; delete d.tarSame; clean(d); if (!d.date) return 'Date is needed.';
+     if (PT.ready()) { const po = {};
+       for (const el of f.querySelectorAll('[data-portion]')) { const v = PT.read(el), nm = PS.find(z => z[0] === el.dataset.portion)[1];
+         if (v?.bad) return `${nm}: those ayat are not right. Check the numbers.`; if (v && !(el.dataset.portion === 'sabaq' && !el.querySelector('[data-pp=a2]').value && !el.querySelector('[data-pp=p1]').value && sug.sabaq && !cur.sabaq)) po[el.dataset.portion] = v; }
+       if (tarSame && po.sabaq) po.tarjama = po.sabaq;
+       if (d.status && d.status !== 'present') { d.portions = {}; } else d.portions = po;
+       if (PT.ok(po.sabaq)) { if (d.lines == null || d.lines === '') { const n = await PT.lines(po.sabaq); if (n != null) d.lines = n; } if (!d.sabaqPara) d.sabaqPara = PT.paraOf(PT.pageOf(po.sabaq.from)); } }
      for (const k of ['sabaqPara','lines','sabaqGrade','sabqiGrade','manzilGrade','tarjamaGrade','writingGrade','mistakes','atkan','calligraphy']) d[k] = num(d[k]);
      d.writingDone = d.writingDone == null ? null : d.writingDone === 'true';
      if (d.calligraphy != null) d.calligraphy = Math.min(10, d.calligraphy);
@@ -923,6 +972,7 @@ function recordForm(sid, date){
      await q(sb.from('lessons').upsert(toRow(sid, d), { onConflict: 'student_id,lesson_date' }), 'Saving lesson');
      const had = (D.notes[sid] || []).find(n => n.note_date === d.date); if ((pnote || '').trim() || had) await saveNote(sid, d.date, pnote); },
    x.id ? () => q(sb.from('lessons').delete().eq('id', x.id), 'Deleting') : null);
+  PT.wire(dlg);
 }
 function holidayForm(){
   open(`<h3>Add holiday</h3>${field('holiday_date','Date',today(),'date')}${field('name','Name (e.g. Eid ul Fitr)','')}`,
@@ -978,6 +1028,7 @@ $('#main').addEventListener('click', async e => {
   const go = e.target.closest('[data-go]'); if (go) { location.hash = go.dataset.go; return; }
   const sg = e.target.closest('[data-seg]'); if (sg) { setUi(sg.dataset.seg, sg.dataset.v); render(); return; }
   const sd = e.target.closest('[data-sumday]'); if (sd) { setUi('sumDay', sd.dataset.sumday); render(); return; }
+  const pk = e.target.closest('[data-pick]'); if (pk) { portionDialog(pk.dataset.pick, pk.dataset.sess); return; }
   const rc = e.target.closest('[data-reg]'); if (rc) { const sid = rc.dataset.reg, k = rc.dataset.k; let v = rc.dataset.v;
     v = k === 'status' ? v : k === 'writingDone' ? v === 'true' : +v; const row = REG.rows[sid] = REG.rows[sid] || { status: 'present' };
     row[k] = row[k] === v && k !== 'status' ? null : v; REG.dirty.add(sid); render(); return; }
@@ -1004,7 +1055,7 @@ $('#main').addEventListener('click', async e => {
 });
 $('#main').addEventListener('input', e => { if (e.target.id === 'q') { setUi('q', e.target.value); render(); }
   const rn = e.target.dataset.regnote; if (rn) { REG.notes[rn] = e.target.value; REG.noteDirty.add(rn); const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; return; }
-  const ri = e.target.dataset.regin; if (ri) { REG.rows[ri][e.target.dataset.k] = num(e.target.value); const fresh = !REG.dirty.has(ri); REG.dirty.add(ri); if (fresh) { const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; } } });
+  const ri = e.target.dataset.regin; if (ri) { REG.rows[ri][e.target.dataset.k] = num(e.target.value); if (e.target.dataset.k === 'lines') REG.rows[ri].autoLines = false; const fresh = !REG.dirty.has(ri); REG.dirty.add(ri); if (fresh) { const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; } } });
 $('#main').addEventListener('change', async e => {
   if (fees.change(e.target)) return;
   if (e.target.id === 'fc') { setUi('c', e.target.value); render(); return; }

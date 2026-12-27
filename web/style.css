@@ -315,3 +315,13 @@ body:has(.mzdock) #toast{bottom:calc(150px + env(safe-area-inset-bottom))}body:h
 .mznav{gap:10px}.mznav button{min-width:108px}
 .mzlist button{background:none;border-radius:12px}.mzlist button:hover{background:var(--soft)}
 .pens button{gap:5px;padding:0 3px;font-size:14px}
+
+/* ---------- exact portions: surah, ayat, pages ---------- */
+.portion{display:flex;flex-direction:column;gap:6px}
+.portion .prow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}
+.portion .prow label{margin:0}
+.portion .pmore summary{cursor:pointer;font-size:13px;color:var(--muted);margin:2px 0}
+.portion .plabel{margin:0;font-size:14px}
+.pbtn{display:block;width:100%;text-align:left;font-size:13px;padding:6px 10px;margin:4px 0 6px;border:1px dashed var(--line);border-radius:10px;background:transparent;min-height:0}
+.pbtn.set{border-style:solid;font-weight:600}
+@media (max-width:560px){.portion .prow{grid-template-columns:1fr 1fr}.portion .prow label:first-child{grid-column:1/-1}}
