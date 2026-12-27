@@ -405,7 +405,8 @@ function vStudent(id){
   const r10 = pres.slice(-10), canLog = isP() || isT(), st = streaks(r, s.admission_on), goal = nextGoal(st.cur);
   const first = (s.name||'').split(' ')[0];
   // last 30 days strip
-  const days = []; for (let k = 29; k >= 0; k--) { const ds = ymd(new Date(Date.now() - k*864e5)); const x = r.find(y => y.date === ds); days.push([ds, x ? x.status : isOffDay(ds) ? 'off' : ds === today() ? 'today' : 'none']); }
+  const joined = [s.admission_on, r[0]?.date].filter(Boolean).sort()[0] || ''; // days before the child joined are not a missed register
+  const days = []; for (let k = 29; k >= 0; k--) { const ds = ymd(new Date(Date.now() - k*864e5)); const x = r.find(y => y.date === ds); days.push([ds, x ? (x.status === 'holiday' ? 'off' : x.status) : ds < joined ? 'pre' : isOffDay(ds) ? 'off' : ds === today() ? 'today' : 'none']); }
   const cnt = k => days.filter(d => d[1] === k).length;
   const wall = Array.isArray(D.wall[s.class_id]) ? D.wall[s.class_id] : [];
   const maxL = Math.max(1, ...wall.map(w => +w.lines_30 || 0));
@@ -418,8 +419,8 @@ function vStudent(id){
     <div class="prof">${progressCard(s, r)}
     ${lessonsCard(r)}</div></div>`,
    lessons: () => `<div class="stackv"><div class="card"><h3>Attendance, last 30 days</h3>
-   <div class="strip">${days.map(([ds,k]) => `<i class="k-${k}" title="${esc(nice(ds))}: ${k==='none'?'nothing recorded':k==='off'?'no class':k}"></i>`).join('')}</div>
-   <div class="key"><span><i class="k-present"></i>Present (${cnt('present')})</span><span><i class="k-leave"></i>Leave (${cnt('leave')})</span><span><i class="k-absent"></i>Absent (${cnt('absent')})</span><span><i class="k-off"></i>No class</span><span><i class="k-none"></i>Not recorded</span></div></div>
+   <div class="strip">${days.map(([ds,k]) => `<i class="k-${k}" title="${esc(nice(ds))}: ${DAY[k]}"></i>`).join('')}</div>
+   <div class="key"><span><i class="k-present"></i>Present (${cnt('present')})</span><span><i class="k-leave"></i>Leave (${cnt('leave')})</span><span><i class="k-absent"></i>Absent (${cnt('absent')})</span><span><i class="k-off"></i>Holiday (${cnt('off')})</span>${cnt('none') + cnt('today') ? `<span><i class="k-none"></i>Register not filled (${cnt('none') + cnt('today')})</span>` : ''}${cnt('pre') ? '<span><i class="k-pre"></i>Before joining</span>' : ''}</div></div>
   ${r.length ? `<div class="scroll"><table class="stack rec"><thead><tr><th>Date</th><th>Sabqi</th><th>Sabaq</th><th>Manzil</th><th>Tarjama</th><th>Calligraphy</th><th>Mistakes</th><th>Remarks</th>${canLog?'<th></th>':''}</tr></thead><tbody>${r.slice().reverse().slice(0, SHOWALL.has(id) ? 1e9 : 20).map(x => x.status !== 'present' ? `<tr><td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Lesson" colspan="6"><span class="pill st-${esc(x.status)}">${x.status==='leave'?'On leave':x.status==='absent'?'Absent':'Holiday'}</span></td><td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>` : `<tr>
    <td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Sabqi">${esc(x.sabqi||'')}<br><span class="muted">${gtxt(x.sabqiGrade)}</span></td>
    <td data-l="Sabaq">${x.sabaqPara?'Para '+esc(x.sabaqPara)+' ':''}${esc(x.sabaq||'')}${x.lines?'<br><span class="muted">'+esc(x.lines)+' lines · '+gtxt(x.sabaqGrade)+'</span>':''}</td>
@@ -449,6 +450,7 @@ function vStudent(id){
   ${panes[tab]()}`;
 }
 const SHOWALL = new Set();
+const DAY = { present:'present', leave:'on leave', absent:'absent', off:'holiday', none:'the register was not filled', today:'the register is not filled yet', pre:'before joining' };
 
 /* ---------- choices of period (Day / Week / Month, Year / Month / Week) ---------- */
 const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, t]) => `<button type="button" class="${cur === v ? 'on' : ''}" data-seg="${key}" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div>`;
@@ -524,7 +526,7 @@ function summaryCard(s, r){
   }
   const days = mode === 'week' ? 7 : 30, from = addDays(today(), -(days - 1));
   rows = r.filter(x => x.date >= from); marks = allMarks.filter(m => m.date >= from);
-  let classDays = 0; for (let d = from; d <= today(); d = addDays(d, 1)) if (!isOffDay(d)) classDays++;
+  let classDays = 0; for (let d = from; d <= today(); d = addDays(d, 1)) if (r.some(x => x.date === d) ? !r.some(x => x.date === d && x.status === 'holiday') : !isOffDay(d)) classDays++;
   const t = tally(rows, marks), per = v => t.n ? f1(v / t.n) : '0';
   title = `<p class="muted" style="margin:0 0 8px">${mode === 'week' ? 'Last 7 days' : 'Last 30 days'}</p>`;
   if (!rows.length) head = `No lessons were recorded for ${F} in the ${mode === 'week' ? 'last 7 days' : 'last 30 days'}.`;
