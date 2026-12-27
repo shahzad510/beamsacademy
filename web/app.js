@@ -42,7 +42,7 @@ const fromRow = r => ({ id:r.id, date:r.lesson_date, sabaqPara:r.sabaq_para, sab
   manzil:r.manzil, manzilGrade:r.manzil_grade, mistakes:r.mistakes, atkan:r.atkan, tajweed:r.tajweed, revision:r.revision, calligraphy:r.calligraphy, callNote:r.calligraphy_note, remarks:r.remarks,
   status:r.status || 'present', portions:r.portions || {}, tarjama:r.tarjama, tarjamaGrade:r.tarjama_grade, writingDone:r.writing_done, writingGrade:r.writing_grade });
 /* ---------- exact portions (surah, ayat, pages) ---------- */
-const PT = window.makePortions({ esc });
+const PT = window.makePortions({ esc }), pic = window.makePics({ esc });
 PT.load().then(ok => { if (ok && typeof render === 'function' && me) render(); });
 const PS = [['sabqi','Sabqi'],['sabaq','Sabaq'],['manzil','Manzil'],['tarjama','Tarjama']];
 const plab = (x, k, short) => PT.label(x?.portions?.[k], short);
@@ -118,7 +118,6 @@ async function loadStudent(sid){
 const ymd = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const parseD = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
 const isOffDay = ds => D.off.includes(parseD(ds).getDay()) || D.holidays.some(h => h.holiday_date === ds);
-const SESS = [['sabqiGrade','Sabqi','Revision of recent lessons'],['sabaqGrade','Sabaq','New lesson recited'],['manzilGrade','Manzil','Revision of older paras'],['tarjamaGrade','Tarjama','Translation of the sabaq'],['writingGrade','Calligraphy','Quran calligraphy of the sabaq']];
 /* The hifz goal at the top of a student's page: how far through the current para, and
    this week's new lines next to the student's own usual week, so slower learners get a fair goal.
    LINES is one page of the 16-line Quran. */
@@ -139,6 +138,11 @@ function hifzGoal(sid, r, cur){
   return { week, usual, para: { at, pages: p.pages, left, guess, weeks: usual && left ? Math.max(1, Math.round(left * LINES / usual)) : 0 } };
 }
 const gcol = g => g >= 3.5 ? 'var(--g4)' : g >= 2.5 ? 'var(--g3)' : g >= 1.5 ? 'var(--g2)' : 'var(--g1)';
+/* the five parts of a lesson day: key, name, help, its grade, and whether it was done */
+const ACT = [['sabaq','Sabaq','New lesson','sabaqGrade'],['sabqi','Sabqi','Recent lessons again','sabqiGrade'],['manzil','Manzil','Older paras again','manzilGrade'],['tarjama','Tarjama','Meaning of the sabaq','tarjamaGrade'],['cal','Calligraphy','Writing the sabaq','writingGrade']];
+const gOf = (x, k) => k === 'cal' && !x.writingDone ? null : num(x[ACT.find(a => a[0] === k)[3]]); // calligraphy that was not done has no grade
+const didAct = (x, k) => gOf(x, k) != null || (k === 'cal' ? !!x.writingDone : !!(x[k] || x.portions?.[k]));
+const actCol = (x, k) => { const g = gOf(x, k); return g != null ? gcol(g) : didAct(x, k) ? 'var(--g4)' : null; };
 const gword = g => g == null ? 'No data yet' : g >= 3.5 ? 'Excellent' : g >= 2.5 ? 'Good' : g >= 1.5 ? 'Average' : 'Needs help';
 
 /* ---------- look: icons, initials, friendly dates and the rays ---------- */
@@ -153,10 +157,11 @@ const nice = ds => { if (!/^\d{4}-\d\d-\d\d/.test(ds || '')) return ds || ''; co
   return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year:'numeric' }) }); };
 const longDay = ds => ds ? parseD(ds.slice(0,10)).toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' }) : '';
 /* the rays of the logo: "done" of "total" are lit, "cur" is the one being worked on now */
-function rays(done, total, cur, big, small){
+function rays(done, total, cur, big, small, part = 1){
   const n = total > 30 || total < 6 ? 30 : total, lit = total === n ? done : total ? Math.round(done / total * n) : 0, st = Math.PI / n, p = (r, a) => (200 - r * Math.cos(a)).toFixed(1) + ',' + (200 - r * Math.sin(a)).toFixed(1);
   return `<div class="fan"><svg viewBox="0 0 400 200" aria-hidden="true">${Array.from({ length:n }, (_, i) => { const a = i * st + st * .14, b = (i + 1) * st - st * .14, m = (a + b) / 2, h = (b - a) / 2;
-    return `<polygon class="${i < lit ? 'd' : cur && i + 1 === cur && total === n ? 'c' : ''}" points="${p(122, m - h * .8)} ${p(198, a)} ${p(198, b)} ${p(122, m + h * .8)}"/>`; }).join('')}</svg><p><b>${big}</b>${small}</p></div>`;
+    const now = cur && i + 1 === cur && total === n && i >= lit, ray = (c, to) => `<polygon class="${c}" points="${p(122, m - h * .8)} ${p(to, m - h * (.8 + .2 * (to - 122) / 76))} ${p(to, m + h * (.8 + .2 * (to - 122) / 76))} ${p(122, m + h * .8)}"/>`;
+    return ray(i < lit ? 'd' : now ? 'n' : '', 198) + (now ? ray('c', 122 + 76 * Math.max(.12, part)) : ''); }).join('')}</svg><p><b>${big}</b>${small}</p></div>`;
 }
 const hello = () => `<h2>Assalamu alaikum${me.full_name ? ', ' + esc(String(me.full_name).split(' ').slice(0, isT() ? 3 : 1).join(' ')) : ''}</h2>`;
 const lessonText = x => [x.sabaqPara ? 'Para ' + esc(x.sabaqPara) : '', esc(x.sabaq || '')].filter(Boolean).join(' · ') || (x.status === 'absent' ? 'Absent' : x.status === 'leave' ? 'On leave' : 'Lesson recorded');
@@ -423,9 +428,26 @@ function vKids(){
   return `<div class="bar"><h2 class="grow">My children</h2>${fees.ready() && kids.length ? '<button class="pri" data-fee="send">Send fee</button>' : ''}<button data-a="feedback">Send feedback</button></div>
   ${ann.home()}
   ${fees.reminder()}
-  ${kids.length ? `<div class="duo">${kids.map(s => { const n = D.latestNote[s.id], p = +s.paras_done || 0; return `<a class="card kid" href="#s-${esc(s.id)}"><div class="hero"><div><h2>${esc(s.name)}</h2><p class="hs" style="margin-inline:auto">${esc(cls(s.class_id)?.name || '')}</p></div>${rays(p, 30, p + 1, p, 'of 30 paras')}</div><div class="in">${n ? `<div class="note1 ${n.note_date === today() ? 'today' : ''}"><span class="nd">Teacher's note · ${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>` : '<p class="muted" style="margin:0">No notes from the teacher yet.</p>'}<span class="go">See ${esc((s.name||'').split(' ')[0])}'s progress →</span></div></a>`; }).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
+  ${kids.length ? `<div class="duo">${kids.map(kidCard).join('')}</div>` : '<div class="empty">No children are linked to your account yet. Please ask the principal.</div>'}
   ${D.feedback.length ? `<h3 class="sec">Feedback you sent</h3>${D.feedback.map(f => fbItem(f)).join('')}` : ''}`;
 }
+/* one child on the parents' first page: the paras, the last lesson and this week, in pictures */
+function kidCard(s){
+  const n = D.latestNote[s.id], p = +s.paras_done || 0, r = D.lessons[s.id], first = esc((s.name||'').split(' ')[0]);
+  if (!r && !kidCard[s.id]) { kidCard[s.id] = 1; loadStudent(s.id).catch(() => {}).then(() => { delete kidCard[s.id]; if (route === 'kids' && D.lessons[s.id]) render(); }); }
+  const x = (r || []).filter(y => y.status === 'present').at(-1), cur = x?.sabaqPara ? +x.sabaqPara : p + 1, g = r && hifzGoal(s.id, r, cur);
+  return `<a class="card kid" href="#s-${esc(s.id)}"><div class="hero"><div><h2>${esc(s.name)}</h2><p class="hs" style="margin-inline:auto">${esc(cls(s.class_id)?.name || '')}</p></div>${rays(p, 30, cur, p, 'of 30 paras', g?.para ? g.para.at / g.para.pages : .3)}</div>
+   <div class="in">${x ? `<div><p class="ptitle" style="margin-top:0">${x.date === today() ? "Today's lesson" : `Last lesson, ${esc(nice(x.date))}`}</p><div class="rings">${ACT.map(([k, name]) => `<span class="rg">${pic.ring([actCol(x, k)], pic.ic(k), 10)}<b>${name}</b></span>`).join('')}</div></div>
+    <div class="wk"><div><p class="ptitle">This week</p>${dayDots(s, r, 7)}</div><div class="wl"><b>${g.week}</b> new lines${g.usual && g.week >= g.usual ? `<span class="met">${pic.ic('star')}Goal reached</span>` : ''}</div>${pic.pages(g.week, g.usual)}</div>` : `<p class="muted" style="margin:0">${r ? 'No lessons yet.' : 'Loading…'}</p>`}
+   ${n ? `<div class="note1 ${n.note_date === today() ? 'today' : ''}"><span class="nd">Teacher's note · ${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>` : ''}<span class="go">See ${first}'s progress →</span></div></a>`;
+}
+/* what one day was: present, leave, absent, off, pre (before joining), today or none (register not filled) */
+function dayState(s, r, ds){
+  const joined = [s.admission_on, r[0]?.date].filter(Boolean).sort()[0] || '', x = r.find(y => y.date === ds);
+  return x ? (x.status === 'holiday' ? 'off' : x.status) : ds < joined ? 'pre' : isOffDay(ds) ? 'off' : ds === today() ? 'today' : 'none';
+}
+const DICON = { present:'tick', leave:'hand', absent:'cross', off:'moon' };
+const dayDots = (s, r, n) => `<div class="ddots ${n > 7 ? 'many' : ''}">${Array.from({ length:n }, (_, i) => { const ds = addDays(today(), i - n + 1), k = dayState(s, r, ds); return `<span title="${esc(nice(ds))}: ${DAY[k]}"><i class="k-${k}">${DICON[k] && n < 8 ? pic.ic(DICON[k]) : ''}</i>${n < 8 ? `<small>${parseD(ds).toLocaleDateString('en-GB', { weekday:'short' })}</small>` : ''}</span>`; }).join('')}</div>`;
 function vStudent(id){
   const s = stu(id);
   if (!s) return `<div class="empty">Profile not found.</div>`;
@@ -436,10 +458,6 @@ function vStudent(id){
   const lines = pres.reduce((a,x) => a + (num(x.lines)||0), 0), done = +s.paras_done || 0, cur = last?.sabaqPara ? +last.sabaqPara : done + 1;
   const r10 = pres.slice(-10), canLog = isP() || isT(), g = hifzGoal(id, r, cur);
   const first = (s.name||'').split(' ')[0];
-  // last 30 days strip
-  const joined = [s.admission_on, r[0]?.date].filter(Boolean).sort()[0] || ''; // days before the child joined are not a missed register
-  const days = []; for (let k = 29; k >= 0; k--) { const ds = ymd(new Date(Date.now() - k*864e5)); const x = r.find(y => y.date === ds); days.push([ds, x ? (x.status === 'holiday' ? 'off' : x.status) : ds < joined ? 'pre' : isOffDay(ds) ? 'off' : ds === today() ? 'today' : 'none']); }
-  const cnt = k => days.filter(d => d[1] === k).length;
   const wall = Array.isArray(D.wall[s.class_id]) ? D.wall[s.class_id] : [];
   const maxL = Math.max(1, ...wall.map(w => +w.lines_30 || 0));
   const T = [['progress','Progress'],['lessons','Lessons'],['awards','Awards'], ...(isS() ? [] : [['notes','Notes']]), ...(isS() || isPa() ? [['fees','Fees']] : [])], tab = T.some(t => t[0] === ui.stab) ? ui.stab : 'progress';
@@ -447,41 +465,39 @@ function vStudent(id){
   const panes = {
    progress: () => `<div class="stackv">${summaryCard(s, r)}
     ${note ? `<div class="note1 ${note.note_date === today() ? 'today' : ''}" style="margin:0"><span class="nd">Teacher's note · ${esc(nice(note.note_date))}</span><p>${esc(note.note)}</p></div>` : ''}
-    ${quranOn() ? mz.card(id) : ''}
-    <div class="prof">${progressCard(s, r)}
-    ${lessonsCard(r)}</div></div>`,
-   lessons: () => `<div class="stackv"><div class="card"><h3>Attendance, last 30 days</h3>
-   <div class="strip">${days.map(([ds,k]) => `<i class="k-${k}" title="${esc(nice(ds))}: ${DAY[k]}"></i>`).join('')}</div>
-   <div class="key"><span><i class="k-present"></i>Present (${cnt('present')})</span><span><i class="k-leave"></i>Leave (${cnt('leave')})</span><span><i class="k-absent"></i>Absent (${cnt('absent')})</span><span><i class="k-off"></i>Holiday (${cnt('off')})</span>${cnt('none') + cnt('today') ? `<span><i class="k-none"></i>Register not filled (${cnt('none') + cnt('today')})</span>` : ''}${cnt('pre') ? '<span><i class="k-pre"></i>Before joining</span>' : ''}</div></div>
-  ${r.length ? `<div class="scroll"><table class="stack rec"><thead><tr><th>Date</th><th>Sabqi</th><th>Sabaq</th><th>Manzil</th><th>Tarjama</th><th>Calligraphy</th><th>Mistakes</th><th>Remarks</th>${canLog?'<th></th>':''}</tr></thead><tbody>${r.slice().reverse().slice(0, SHOWALL.has(id) ? 1e9 : 20).map(x => x.status !== 'present' ? `<tr><td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Lesson" colspan="6"><span class="pill st-${esc(x.status)}">${x.status==='leave'?'On leave':x.status==='absent'?'Absent':'Holiday'}</span></td><td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>` : `<tr>
-   <td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Sabqi">${plab(x,'sabqi') ? esc(plab(x,'sabqi')) : esc(x.sabqi||'')}<br><span class="muted">${gtxt(x.sabqiGrade)}</span></td>
-   <td data-l="Sabaq">${plab(x,'sabaq') ? esc(plab(x,'sabaq')) + (x.sabaqPara ? ' <span class="muted">(Para ' + esc(x.sabaqPara) + ')</span>' : '') : (x.sabaqPara?'Para '+esc(x.sabaqPara)+' ':'') + esc(x.sabaq||'')}${x.lines?'<br><span class="muted">'+esc(x.lines)+' lines · '+gtxt(x.sabaqGrade)+'</span>':''}</td>
-   <td data-l="Manzil">${plab(x,'manzil') ? esc(plab(x,'manzil')) : esc(x.manzil||'')}<br><span class="muted">${gtxt(x.manzilGrade)}</span></td><td data-l="Tarjama">${plab(x,'tarjama') ? esc(plab(x,'tarjama')) : esc(x.tarjama||'')}<br><span class="muted">${gtxt(x.tarjamaGrade)}</span></td>
-   <td data-l="Calligraphy">${x.writingDone ? '✓ ' + gtxt(x.writingGrade) : x.writingDone === false ? 'Not done' : '–'}</td>
-   <td data-l="Mistakes">${esc(x.mistakes ?? '')}${x.atkan?'<br><span class="muted">'+esc(x.atkan)+' stops</span>':''}</td>
-   <td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>`).join('')}</tbody></table></div>` : `<div class="empty">No lessons yet.</div>`}
-  ${r.length > 20 && !SHOWALL.has(id) ? `<p><button data-a="showAll" data-id="${esc(id)}">Show all ${r.length} days</button></p>` : ''}</div>`,
-   awards: () => `<div class="prof">
-   <div class="card"><div class="bar" style="margin:0 0 6px"><h3 class="grow" style="margin:0">Awards and milestones</h3>${canLog ? `<button class="sm pri" data-a="addAward" data-id="${esc(id)}">Add award</button>` : ''}</div>
-    ${aw.length ? aw.map(a => `<div class="award">${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : '<span class="medal">★</span>'}<div class="grow"><b>${esc(a.title)}</b><br><span class="muted">${esc(nice(a.awarded_on))}${a.para?' · Para '+esc(a.para):''}</span></div>
-      <button class="sm" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Share</button>${canLog ? `<button class="sm" data-a="editAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div>`).join('') : '<p class="muted">No awards yet.</p>'}</div>
+    ${marksCard(s, r)}
+    <div class="prof">${progressCard(s, r)}${quranOn() ? mz.card(id) : ''}</div></div>`,
+   lessons: () => `<div class="stackv">${calCard(s, r)}
+  ${r.length && ui.lesList ? `<div class="scroll">${lessonTable(id, r, canLog)}</div>
+  ${r.length > 20 && !SHOWALL.has(id) ? `<p><button data-a="showAll" data-id="${esc(id)}">Show all ${r.length} days</button></p>` : ''}` : ''}
+  ${r.length ? `<p style="margin:0"><button data-seg="lesList" data-v="${ui.lesList ? '' : '1'}">${ui.lesList ? 'Hide the list' : 'Show every lesson as a list'}</button></p>` : ''}</div>`,
+   awards: () => { const g = hifzGoal(id, r, done + 1).para; return `<div class="prof">
+   <div class="card"><div class="bar" style="margin:0 0 14px"><h3 class="grow" style="margin:0">Badges</h3>${canLog ? `<button class="sm pri" data-a="addAward" data-id="${esc(id)}">Add award</button>` : ''}</div>
+    <div class="shelf">${done < 30 ? `<div class="bd next">${pic.ring(g ? Array.from({ length:g.pages }, (_, i) => i < g.at ? 'var(--lit)' : null) : [null], pic.badge(done + 1, 'PARA', '', true), 5)}<b>Next: Para ${done + 1}</b><span>${g && g.at ? `${plural(g.left, 'page')} to go` : 'Coming up'}</span></div>` : ''}
+    ${aw.map(a => `<div class="bd">${a.image_path ? `<img src="${esc(imgUrl(a.image_path))}" alt="">` : a.para ? pic.badge(a.para, 'PARA') : pic.badge('', '', { tarjama:'tarjama', calligraphy:'cal', writing:'cal', attendance:'tick' }[a.kind] || 'star')}<b>${esc(a.title)}</b><span>${esc(nice(a.awarded_on))}</span>
+      <div class="hb"><button class="sm" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Share</button>${canLog ? `<button class="sm" data-a="editAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div></div>`).join('')}</div></div>
    <div class="card"><h3>${esc(c?.name || 'Class')} star wall</h3><p class="muted" style="margin-top:-6px">New lines in the last 30 days. Everyone is cheering for each other.</p>
-    ${wall.length ? wall.slice().sort((a,b) => b.lines_30 - a.lines_30).map(w => `<div class="wallrow ${w.is_me || (!isS() && w.first_name === first) ? 'me' : ''}"><span class="wn">${esc(w.first_name)}</span><div class="track"><i style="width:${(+w.lines_30||0)/maxL*100}%"></i></div><span class="wv">${esc(w.lines_30)}${+w.awards_30 ? ' ★'.repeat(Math.min(3, +w.awards_30)) : ''}</span></div>`).join('') : '<p class="muted">Shows once the class has lessons logged.</p>'}</div>
-  </div>`,
+    ${wall.length ? wall.slice().sort((a,b) => b.lines_30 - a.lines_30).map(w => `<div class="wallrow ${w.is_me || (!isS() && w.first_name === first) ? 'me' : ''}">${av(w.first_name)}<div><span class="wn">${esc(w.first_name)}</span><div class="track"><i style="width:${(+w.lines_30||0)/maxL*100}%"></i></div></div><span class="wv">${esc(w.lines_30)}${+w.awards_30 ? ' ★'.repeat(Math.min(3, +w.awards_30)) : ''}</span></div>`).join('') : '<p class="muted">Shows once the class has lessons logged.</p>'}</div>
+  </div>`; },
    notes: () => notesCard(id),
    fees: () => fees.card(id) || '<div class="empty">Fees could not be loaded. Please try again later.</div>',
   };
   return `${isS() ? '' : `<div class="bar sbar"><a class="back grow" href="#${isPa() ? 'kids' : 'students'}">← ${isPa() ? 'My children' : 'All students'}</a>${isP() ? `<button data-a="editStudent" data-id="${esc(id)}">Edit details</button>` : ''}${canLog ? `<button data-a="paras" data-id="${esc(id)}">Update paras</button><button class="pri" data-a="addRecord" data-id="${esc(id)}">Log today's lesson</button>` : ''}</div>`}
   <section class="hero"><div><h2>${isS() ? 'Assalamu alaikum, '+esc(first) : esc(s.name)}</h2><p class="hs">${[esc(c?.name || ''), esc(tch(c?.teacher_id)?.name || '')].filter(Boolean).join(' · ')}${demoTag(s)}</p>
-    <div class="goals">${cur > 30 ? '' : `<div><b>Para ${cur}</b><span>${g.para ? g.para.guess && g.para.left === 1 ? 'on the last pages' : g.para.at ? `${g.para.guess ? 'about ' : ''}${g.para.at} of ${g.para.pages} pages` : `${g.para.pages} pages` : ''}</span>${g.para ? `<div class="track"><i style="width:${g.para.at / g.para.pages * 100}%"></i></div><small>${!g.para.at ? 'Just starting. Bismillah!' : g.para.left > (g.para.guess ? 1 : 0) ? `${plural(g.para.left, 'page')} left${g.para.weeks ? `, about ${plural(g.para.weeks, 'week')} at the usual pace` : ''}` : 'Almost finished, ma sha Allah!'}</small>` : ''}</div>`}
-     <div><b>Last 7 days</b><span>${g.usual ? `${g.week} of ${g.usual} new lines` : plural(g.week, 'new line')}</span>${g.usual ? `<div class="track"><i style="width:${Math.min(100, g.week / g.usual * 100)}%"></i></div><small>${g.week >= g.usual ? 'Weekly goal reached, ma sha Allah!' : `${plural(g.usual - g.week, 'more line')} to reach the goal, ${isS() ? 'your' : esc(first) + "'s"} usual week`}</small>` : '<small>A weekly goal appears after two weeks of lessons.</small>'}</div></div>
-    ${g.usual && g.week >= g.usual ? `<button class="sm ghost" data-a="shareGoal" data-id="${esc(id)}">Share this</button>` : ''}</div>
-   ${rays(done, 30, cur, done, `of 30 paras memorised${cur > done && cur <= 30 ? `<br>Now on Para ${cur}` : ''}`)}</section>
+    ${cur > 30 ? '' : `<div class="now"><div><b>Para ${cur}</b><span>${g.para ? g.para.guess && g.para.left === 1 ? 'on the last pages' : `${g.para.guess && g.para.at ? 'about ' : ''}${g.para.at} of ${g.para.pages} pages` : ''}</span></div>${g.para ? `${pic.strip(g.para.at, g.para.pages)}<small>${!g.para.at ? 'Just starting. Bismillah!' : g.para.left > (g.para.guess ? 1 : 0) ? `${plural(g.para.left, 'page')} left${g.para.weeks ? `, about ${plural(g.para.weeks, 'week')}` : ''}` : 'Almost finished, ma sha Allah!'}</small>` : ''}</div>`}</div>
+   <button class="fanb" data-a="paraMap" data-id="${esc(id)}" aria-label="See all 30 paras">${rays(done, 30, cur, done, 'of 30 paras<br><u>See all 30</u>', g.para ? g.para.at / g.para.pages : .3)}</button></section>
   ${isS() ? ann.home() : ''}
   ${fees.reminder(id)}
   <div class="seg" role="group" aria-label="Sections">${T.map(([v,t]) => `<button class="${tab===v?'on':''}" aria-pressed="${tab===v}" data-a="stab" data-v="${v}">${t}</button>`).join('')}</div>
   ${panes[tab]()}`;
 }
+const lessonTable = (id, r, canLog) => `<table class="stack rec"><thead><tr><th>Date</th><th>Sabqi</th><th>Sabaq</th><th>Manzil</th><th>Tarjama</th><th>Calligraphy</th><th>Mistakes</th><th>Remarks</th>${canLog?'<th></th>':''}</tr></thead><tbody>${r.slice().reverse().slice(0, SHOWALL.has(id) ? 1e9 : 20).map(x => x.status !== 'present' ? `<tr><td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Lesson" colspan="6"><span class="pill st-${esc(x.status)}">${x.status==='leave'?'On leave':x.status==='absent'?'Absent':'Holiday'}</span></td><td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>` : `<tr>
+   <td data-l="Date"><b>${esc(nice(x.date))}</b></td><td data-l="Sabqi">${plab(x,'sabqi') ? esc(plab(x,'sabqi')) : esc(x.sabqi||'')}<br><span class="muted">${gtxt(x.sabqiGrade)}</span></td>
+   <td data-l="Sabaq">${plab(x,'sabaq') ? esc(plab(x,'sabaq')) + (x.sabaqPara ? ' <span class="muted">(Para ' + esc(x.sabaqPara) + ')</span>' : '') : (x.sabaqPara?'Para '+esc(x.sabaqPara)+' ':'') + esc(x.sabaq||'')}${x.lines?'<br><span class="muted">'+esc(x.lines)+' lines · '+gtxt(x.sabaqGrade)+'</span>':''}</td>
+   <td data-l="Manzil">${plab(x,'manzil') ? esc(plab(x,'manzil')) : esc(x.manzil||'')}<br><span class="muted">${gtxt(x.manzilGrade)}</span></td><td data-l="Tarjama">${plab(x,'tarjama') ? esc(plab(x,'tarjama')) : esc(x.tarjama||'')}<br><span class="muted">${gtxt(x.tarjamaGrade)}</span></td>
+   <td data-l="Calligraphy">${x.writingDone ? '✓ ' + gtxt(x.writingGrade) : x.writingDone === false ? 'Not done' : '–'}</td>
+   <td data-l="Mistakes">${esc(x.mistakes ?? '')}${x.atkan?'<br><span class="muted">'+esc(x.atkan)+' stops</span>':''}</td>
+   <td data-l="Remarks">${esc(x.remarks||'')}</td>${canLog?`<td><button class="sm" data-a="editRecord" data-id="${esc(id)}" data-date="${esc(x.date)}">Edit</button></td>`:''}</tr>`).join('')}</tbody></table>`;
 const SHOWALL = new Set();
 const DAY = { present:'present', leave:'on leave', absent:'absent', off:'holiday', none:'the register was not filled', today:'the register is not filled yet', pre:'before joining' };
 
@@ -501,7 +517,7 @@ function tally(rows, marks){
   const did = k => pres.filter(x => num(x[k]) != null).length;
   return { pres, n: pres.length, leave: rows.filter(x => x.status === 'leave').length, absent: rows.filter(x => x.status === 'absent').length,
     lines: sum(pres.map(x => num(x.lines))), paras: [...new Set(pres.map(x => +x.sabaqPara).filter(Boolean))].sort((a,b) => a-b),
-    sabaq: g('sabaqGrade'), sabqi: g('sabqiGrade'), manzil: g('manzilGrade'), tarjama: g('tarjamaGrade'), cal: g('writingGrade'),
+    sabaq: g('sabaqGrade'), sabqi: g('sabqiGrade'), manzil: g('manzilGrade'), tarjama: g('tarjamaGrade'), cal: avg(pres.map(x => gOf(x, 'cal'))),
     sabqiN: did('sabqiGrade'), manzilN: did('manzilGrade'), tarjamaN: pres.filter(x => x.tarjama || num(x.tarjamaGrade) != null).length,
     wrote: pres.filter(x => x.writingDone).length,
     // the pens add tajweed marks to the day's mistakes, so take them out where they are counted on their own
@@ -525,38 +541,29 @@ function focus(t, first){
 const MK = {};
 function marksFor(sid){
   if (!quranOn()) return [];
-  if (!MK[sid]) { MK[sid] = { list: [], words: {}, busy: true };
+  if (!MK[sid]) { MK[sid] = { list: [], busy: true };
     const since = addDays(today(), -60);
-    sb.from('recitations').select('lesson_date,session,word_marks(surah,ayah,word,page,kind)').eq('student_id', sid).gte('lesson_date', since).then(async ({ data, error }) => {
+    sb.from('recitations').select('lesson_date,session,word_marks(surah,ayah,word,page,kind)').eq('student_id', sid).gte('lesson_date', since).then(({ data, error }) => {
       if (error) { MK[sid].busy = false; MK[sid].failed = true; return; }
       const list = (data || []).flatMap(r => (r.word_marks || []).map(m => ({ ...m, date: r.lesson_date, session: r.session })));
-      MK[sid] = { list, words: list.length && mz.wordsOf ? await mz.wordsOf(list) : {}, busy: false }; render(); }, () => { MK[sid].busy = false; });
+      MK[sid] = { list, busy: false }; render(); }, () => { MK[sid].busy = false; });
   }
   return MK[sid].list;
 }
-function marksHtml(sid, marks){
-  if (!marks.length) return '';
-  const by = {}; for (const m of marks) { const k = m.surah + ':' + m.ayah + ':' + m.word; (by[k] = by[k] || { ...m, n: 0, sess: new Set(), kinds: new Set() }).n++; by[k].sess.add(m.session); by[k].kinds.add(m.kind); }
-  const rows = Object.entries(by).sort((a, b) => b[1].n - a[1].n).slice(0, 12), words = MK[sid]?.words || {};
-  const KIND = { mistake: 'mistake', atkan: 'atkan (stop)', tajweed: 'tajweed' };
-  const now = mz.loaded(sid) ? mz.marked(sid) : {}; rows.sort((a, b) => !!now[a[0]]?.how - !!now[b[0]]?.how);
-  return `<p class="ptitle">Words the teacher marked <span class="muted">(touch one to see it in the Quran)</span></p><div class="mwords">${rows.map(([k, m]) => `<button type="button" class="mword k-${[...m.kinds][0]}" data-word="${k}" data-page="${m.page}" data-sid="${esc(sid)}">${words[k] ? `<span class="ar" lang="ar" dir="rtl">${esc(words[k])}</span>` : ''}<span><b>${esc(mz.ayahName(m.surah, m.ayah))}</b>, page ${mz.pageNo(m.page)}<br><span class="muted">${now[k]?.how ? '✓ Cleared · ' : ''}${[...m.kinds].map(x => KIND[x]).join(', ')} in ${[...m.sess].join(', ')}${m.n > 1 ? ` · ${m.n} times` : ''}</span></span></button>`).join('')}</div>
-   <p><button type="button" class="pri" data-words="all" data-sid="${esc(sid)}">${isT() ? 'See all marked words or start a test' : isP() ? 'See all marked words' : 'Practise the marked words'}</button></p>`;
-}
 /* The counts, each a link to its words. Counts typed in the register have no words behind them, so say so. */
 function countsHtml(sid, t, marks){
-  const kinds = [['mistake', t.mis, 'mistakes'], ['atkan', t.atk, 'atkan (stops)'], ['tajweed', t.taj, 'tajweed mistakes']], total = t.mis + t.atk + t.taj, n = marks.length;
-  const box = ([k, v, name]) => marks.some(m => m.kind === k) ? `<button type="button" data-words="${k}" data-sid="${esc(sid)}"><b>${v}</b><span>${name}</span><em>See them ›</em></button>` : `<div><b>${v}</b><span>${name}</span></div>`;
+  const kinds = [['mistake', t.mis, 'mistakes'], ['atkan', t.atk, 'atkan (stops)'], ['tajweed', t.taj, 'tajweed']], total = t.mis + t.atk + t.taj, n = marks.length;
+  const fam = isS() || isPa(), box = ([k, v, name]) => { const some = marks.some(m => m.kind === k), body = `<b>${v}</b><span>${name}</span>`;
+    return some || (v && quranOn()) ? `<button type="button" class="p-${k}" ${some ? `data-words="${k}"` : `data-a="noWords" data-v="${k}" data-id="${esc(sid)}"`} data-sid="${esc(sid)}">${body}<em>${some && !fam ? 'See them' : 'Practise'} ›</em></button>` : `<div class="p-${k}">${body}</div>`; };
   const who = isT() ? 'To show the words, listen to the student in the Quran section and mark them with the pens.' : 'When the teacher marks words with the pens in the Quran, they appear here to practise.';
   const say = !quranOn() || MK[sid]?.busy || MK[sid]?.failed || !total || n >= total ? '' : n ? `The exact word is marked for ${n} of these ${total}. The rest were entered in the register as a number only.` : `These were entered in the register as numbers only, so the app does not know which words they were. ${who}`;
-  return `<div class="minis">${kinds.map(box).join('')}</div>${say ? `<p class="note">${say}</p>` : ''}`;
+  return `<div class="minis pen">${kinds.map(box).join('')}</div>${say ? `<p class="note">${say}</p>` : ''}`;
 }
-const meterRow = (name, help, g, extra = '') => `<div class="meter"><div><b>${name}</b> <span class="muted">${help}</span></div><div class="track"><i style="width:${g ? g/4*100 : 0}%;background:${gcol(g)}"></i></div><span class="mw" style="color:${g?gcol(g):'inherit'}">${g == null ? (extra || 'Not recorded') : gword(g)}</span></div>`;
 const parasTxt = t => t.paras.length ? ` in Para ${t.paras.join(', ')}` : '';
 
 /* Daily / weekly / monthly summary, in the academy's own words */
 function summaryCard(s, r){
-  const first = (s.name || '').split(' ')[0], F = esc(first), mode = ['day','week','month'].includes(ui.sumMode) ? ui.sumMode : 'week';
+  const first = (s.name || '').split(' ')[0], F = esc(first), mode = ['day','week','month','all'].includes(ui.sumMode) ? ui.sumMode : 'week';
   const allMarks = marksFor(s.id);
   let rows, marks, head, title;
   if (mode === 'day') {
@@ -570,42 +577,87 @@ function summaryCard(s, r){
       head = `${F} was present. Sabaq: <b>${plural(t.lines, 'new line')}</b>${plab(x,'sabaq') ? ', ' + esc(plab(x,'sabaq')) : parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ')' : ''}. Sabqi${pl('sabqi')} was <b>${gword(t.sabqi).toLowerCase()}</b> and manzil${pl('manzil')} was <b>${gword(t.manzil).toLowerCase()}</b>. Tarjama ${t.tarjamaN ? 'was done' : 'was not done'}${t.tarjama != null ? ` (${gword(t.tarjama).toLowerCase()})` : ''}, and the Quran calligraphy of the sabaq ${t.wrote ? 'was done' : 'was not done'}. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b>, tajweed <b>${t.taj}</b>.`; }
     return summaryBody(s, mode, title, head, x && x.status === 'present' ? t : null, marks, x, first);
   }
-  const days = mode === 'week' ? 7 : 30, from = addDays(today(), -(days - 1));
+  const days = mode === 'week' ? 7 : 30, from = mode === 'all' ? r[0]?.date || today() : addDays(today(), -(days - 1)), span = mode === 'week' ? 'the last 7 days' : mode === 'month' ? 'the last 30 days' : `all lessons since ${longDay(from)}`;
   rows = r.filter(x => x.date >= from); marks = allMarks.filter(m => m.date >= from);
   let classDays = 0; for (let d = from; d <= today(); d = addDays(d, 1)) if (r.some(x => x.date === d) ? !r.some(x => x.date === d && x.status === 'holiday') : !isOffDay(d)) classDays++;
   const t = tally(rows, marks), per = v => t.n ? f1(v / t.n) : '0';
   t.spans = Object.fromEntries(PS.map(([k]) => [k, PT.span(t.pres.map(x => x.portions?.[k]))]));
   const spanTxt = k => t.spans[k] ? ` (${esc(PT.label(t.spans[k]))})` : '';
-  title = `<p class="muted" style="margin:0 0 8px">${mode === 'week' ? 'Last 7 days' : 'Last 30 days'}</p>`;
-  if (!rows.length) head = `No lessons were recorded for ${F} in the ${mode === 'week' ? 'last 7 days' : 'last 30 days'}.`;
-  else head = `In the ${mode === 'week' ? 'last 7 days' : 'last 30 days'} ${F} was present <b>${t.n} of ${classDays}</b> days${t.leave ? ` (${t.leave} on leave)` : ''}${t.absent ? ` and missed <b>${t.absent}</b>` : ''}. Sabaq: <b>${plural(t.lines, 'new line')}</b> memorised${t.spans.sabaq ? ', ' + esc(PT.label(t.spans.sabaq)) : parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ' on average)' : ''}. Sabqi${spanTxt('sabqi')} was <b>${gword(t.sabqi).toLowerCase()}</b> (done ${t.sabqiN} of ${t.n} days) and manzil${spanTxt('manzil')} was <b>${gword(t.manzil).toLowerCase()}</b> (done ${t.manzilN} of ${t.n} days). Tarjama of the sabaq was done on <b>${t.tarjamaN} of ${t.n}</b> days and the Quran calligraphy of the sabaq on <b>${t.wrote} of ${t.n}</b> days. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b> and tajweed mistakes <b>${t.taj}</b> (about ${per(t.mis + t.atk + t.taj)} a lesson).`;
+  title = '';
+  if (!rows.length) head = `No lessons were recorded for ${F} in ${span}.`;
+  else head = `In ${span} ${F} was present <b>${t.n} of ${classDays}</b> days${t.leave ? ` (${t.leave} on leave)` : ''}${t.absent ? ` and missed <b>${t.absent}</b>` : ''}. Sabaq: <b>${plural(t.lines, 'new line')}</b> memorised${t.spans.sabaq ? ', ' + esc(PT.label(t.spans.sabaq)) : parasTxt(t)}${t.sabaq != null ? ' (recitation: ' + gword(t.sabaq).toLowerCase() + ' on average)' : ''}. Sabqi${spanTxt('sabqi')} was <b>${gword(t.sabqi).toLowerCase()}</b> (done ${t.sabqiN} of ${t.n} days) and manzil${spanTxt('manzil')} was <b>${gword(t.manzil).toLowerCase()}</b> (done ${t.manzilN} of ${t.n} days). Tarjama of the sabaq was done on <b>${t.tarjamaN} of ${t.n}</b> days and the Quran calligraphy of the sabaq on <b>${t.wrote} of ${t.n}</b> days. Mistakes <b>${t.mis}</b>, atkan <b>${t.atk}</b> and tajweed mistakes <b>${t.taj}</b> (about ${per(t.mis + t.atk + t.taj)} a lesson).`;
   return summaryBody(s, mode, title, head, rows.length ? t : null, marks, null, first);
 }
+/* The rings, the week's days and the new lines come first; the sentences are one tap away. */
 function summaryBody(s, mode, title, head, t, marks, x, first){
-  const f = t ? focus(t, first) : [];
-  return `<div class="card sumcard"><h3>Summary</h3>${seg('sumMode', [['day','Day'],['week','Week'],['month','Month']], mode)}${title}
-   <p class="summary">${head}</p>
-   ${t ? `<div class="sumgrid">
-     ${meterRow('Sabqi', 'revision of recent lessons' + (mode !== 'day' ? `, ${t.sabqiN} of ${t.n} days` : plab(x,'sabqi') ? ': ' + esc(plab(x,'sabqi')) : x?.sabqi ? ': ' + esc(x.sabqi) : ''), t.sabqi)}
-     ${meterRow('Sabaq', `${plural(t.lines, 'new line')}${parasTxt(t)}` + (plab(x,'sabaq') ? ': ' + esc(plab(x,'sabaq')) : x?.sabaq ? ': ' + esc(x.sabaq) : mode !== 'day' && t.spans?.sabaq ? ': ' + esc(PT.label(t.spans.sabaq)) : ''), t.sabaq)}
-     ${meterRow('Manzil', 'older paras' + (mode !== 'day' ? `, ${t.manzilN} of ${t.n} days` : plab(x,'manzil') ? ': ' + esc(plab(x,'manzil')) : x?.manzil ? ': ' + esc(x.manzil) : ''), t.manzil)}
-     ${meterRow('Tarjama', 'of the sabaq' + (mode !== 'day' ? `, ${t.tarjamaN} of ${t.n} days` : plab(x,'tarjama') ? ': ' + esc(plab(x,'tarjama')) : ''), t.tarjama, t.tarjamaN ? 'Done' : 'Not done')}
-     ${meterRow('Calligraphy', 'Quran calligraphy of the sabaq' + (mode !== 'day' ? `, ${t.wrote} of ${t.n} days` : t.wrote ? ', done' : ', not done'), t.cal, t.wrote ? 'Done' : 'Not done')}
-   </div>
-   ${countsHtml(s.id, t, marks)}` : ''}
-   ${marksHtml(s.id, marks)}
-   ${f.length ? `<p class="ptitle">What to focus on${mode === 'day' ? ' tomorrow' : mode === 'week' ? ' next week' : ' next month'}</p><ul class="focus">${f.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}</div>`;
+  const f = t ? focus(t, first) : [], r = D.lessons[s.id], g = mode === 'week' ? hifzGoal(s.id, r, 31) : {}, id = esc(s.id);
+  const word = k => { const v = t[k]; return v != null ? gword(v) : t.pres.some(y => didAct(y, k)) ? 'Done' : 'Not done'; };
+  const parts = k => mode === 'all' ? [t[k] != null ? gcol(t[k]) : t.pres.some(y => didAct(y, k)) ? 'var(--g4)' : null] : t.pres.map(y => actCol(y, k));
+  const rows = Math.floor(t ? t.lines / LINES : 0), rest = t ? t.lines % LINES : 0;
+  return `<div class="card sumcard">${seg('sumMode', [['day','Day'],['week','Week'],['month','Month'],['all','All']], mode)}${title}
+   ${mode === 'week' ? dayDots(s, r, 7) : mode === 'month' ? dayDots(s, r, 30) : ''}
+   ${t && t.n ? `<div class="rings">${ACT.map(([k, name]) => `<button type="button" class="rg" data-a="act" data-v="${k}" data-id="${id}">${pic.ring(parts(k), pic.ic(k), 10)}<b>${name}</b><span style="color:${t[k] != null ? gcol(t[k]) : 'var(--muted)'}">${word(k)}</span></button>`).join('')}</div>
+   ${mode === 'week' || mode === 'month' ? '<p class="note" style="text-align:center;margin:2px 0 0">Each part of a ring is one lesson day. Touch a ring to see more.</p>' : ''}
+   <div class="lin"><div class="wl"><b>${t.lines}</b> ${t.lines === 1 ? 'new line' : 'new lines'}<small>${mode === 'all' ? `in ${plural(t.n, 'lesson')}` : rows ? `${plural(rows, 'page')}${rest ? ` and ${plural(rest, 'line')}` : ''}` : 'of the 16-line Quran'}</small>${g.usual ? g.week >= g.usual ? `<button type="button" class="met" data-a="shareGoal" data-id="${id}">${pic.ic('star')}Goal reached. Share</button>` : `<small>${plural(g.usual - g.week, 'more line')} to the weekly goal</small>` : ''}</div>${mode === 'all' ? '' : pic.pages(t.lines, g.usual)}</div>` : `<p class="summary">${head}</p>`}
+   ${f.length ? `<p class="ptitle">${mode === 'day' ? 'Do this at home' : 'What will help most'}</p><div class="helps">${f.map(y => { const [, a, b] = y.match(/^<b>(.*?):<\/b> (.*)$/) || [, 'Well done', y]; const k = { Sabaq:'sabaq', Sabqi:'sabqi', Manzil:'manzil', Tarjama:'tarjama', Calligraphy:'cal', Attendance:'tick', Tajweed:'sabaq', Mistakes:'sabaq' }[a] || 'star'; return `<details><summary>${pic.ic(k)}<b>${a}</b></summary><p>${b}</p></details>`; }).join('')}</div>` : ''}
+   ${t && t.n ? `<details class="inw"><summary>Read it in words</summary><p class="summary">${head}</p></details>` : ''}</div>`;
 }
-
-/* How each lesson is going: Overall / Month / Week */
-function lessonsCard(r){
-  const mode = ['all','month','week'].includes(ui.lesMode) ? ui.lesMode : 'all';
-  const from = mode === 'week' ? addDays(today(), -6) : mode === 'month' ? addDays(today(), -29) : '';
-  const rows = r.filter(x => !from || x.date >= from), t = tally(rows, []);
-  return `<div class="card"><h3>How each lesson is going</h3>${seg('lesMode', [['all','Overall'],['month','Month'],['week','Week']], mode)}
-   <p class="muted" style="margin:0 0 6px">${mode === 'all' ? `Average of all ${plural(t.n, 'lesson')}` : `Average of the ${plural(t.n, 'lesson')} in the ${mode === 'week' ? 'last 7 days' : 'last 30 days'}`}</p>
-   ${t.n ? SESS.map(([k, name, help]) => meterRow(name, help, avg(t.pres.map(x => num(x[k]))))).join('') : '<p class="muted">No lessons in this period.</p>'}
-   <div class="minis"><div><b>${t.lines}</b><span>new lines</span></div><div><b>${f1(t.n ? (t.mis + t.atk + t.taj) / t.n : null)}</b><span>mistakes, atkan and tajweed a lesson</span></div><div><b>${t.wrote}/${t.n}</b><span>calligraphy of sabaq done</span></div></div></div>`;
+/* Where the mistakes are: the marked pages in small, with the words in the colours of the pens */
+function marksCard(s, r){
+  const all = marksFor(s.id), mode = ui.sumMode, sid = esc(s.id), from = mode === 'day' ? (ui.sumDay && ui.sumDay <= today() ? ui.sumDay : r.at(-1)?.date || today()) : mode === 'month' ? addDays(today(), -29) : mode === 'all' ? '' : addDays(today(), -6);
+  const inn = d => mode === 'day' ? d === from : d >= from, marks = all.filter(m => inn(m.date)), t = tally(r.filter(x => inn(x.date)), marks); if (!t.n) return '';
+  const by = {}; for (const m of marks) ((by[m.page] ||= {})[m.surah + ':' + m.ayah + ':' + m.word] ||= m.kind);
+  const pgs = Object.entries(by).sort((a, b) => Object.keys(b[1]).length - Object.keys(a[1]).length).slice(0, 3);
+  return `<div class="card"><h3>Where the mistakes are</h3>${countsHtml(s.id, t, marks)}
+   ${pgs.length ? `<div class="qms">${pgs.map(([p, h]) => { const lay = mz.lay(+p), n = Object.keys(h).length; return `<button type="button" data-word="${Object.keys(h).join(' ')}" data-page="${p}" data-sid="${sid}">${lay ? pic.mini(lay, h) : '<i class="qmini"></i>'}<b>Page ${mz.pageNo(p)}</b><span>${plural(n, 'word')}</span></button>`; }).join('')}</div>
+   <p class="wact"><button type="button" class="pri" data-words="all" data-sid="${sid}">${isT() ? 'See the words or start a test' : isP() ? 'See the marked words' : 'Practise these words'}</button></p>` : ''}</div>`;
+}
+/* A month of lessons. Each day is a ring of its five parts. */
+function calCard(s, r){
+  const m = /^\d{4}-\d\d$/.test(ui.calM || '') && ui.calM <= today().slice(0, 7) ? ui.calM : today().slice(0, 7), d1 = parseD(m + '-01'), n = new Date(d1.getFullYear(), d1.getMonth() + 1, 0).getDate(), mv = k => ymd(new Date(d1.getFullYear(), d1.getMonth() + k, 1)).slice(0, 7);
+  const cells = Array.from({ length:n }, (_, i) => { const ds = `${m}-${String(i + 1).padStart(2, '0')}`; if (ds > today()) return `<span class="cd fut">${i + 1}</span>`;
+    const k = dayState(s, r, ds), x = r.find(y => y.date === ds), say = `${esc(nice(ds))}: ${DAY[k]}`;
+    return k === 'present' ? `<button type="button" class="cd" data-a="day" data-id="${esc(s.id)}" data-date="${ds}" aria-label="${say}">${pic.ring(ACT.map(a => actCol(x, a[0])), `<b>${i + 1}</b>`, 13)}</button>` : `<button type="button" class="cd s-${k}" data-a="day" data-id="${esc(s.id)}" data-date="${ds}" aria-label="${say}"><b>${i + 1}</b></button>`; });
+  const inM = r.filter(x => x.date.startsWith(m)), cnt = k => inM.filter(x => x.status === k).length;
+  return `<div class="card"><div class="daynav cal"><button type="button" class="sm" data-seg="calM" data-v="${mv(-1)}" ${r[0] && m > r[0].date.slice(0, 7) ? '' : 'disabled'} aria-label="Month before">‹</button><b>${d1.toLocaleDateString('en-GB', { month:'long', year:'numeric' })}</b><button type="button" class="sm" data-seg="calM" data-v="${mv(1)}" ${m >= today().slice(0, 7) ? 'disabled' : ''} aria-label="Next month">›</button></div>
+   <div class="cgrid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<small>${d}</small>`).join('')}${'<i></i>'.repeat((d1.getDay() + 6) % 7)}${cells.join('')}</div>
+   <div class="ckey">${pic.ring(ACT.map(() => 'var(--g4)'), '', 13)}<p class="muted">Each ring is one lesson day. Its five parts are sabaq, sabqi, manzil, tarjama and calligraphy. Touch a day to see it.</p></div>
+   <div class="key"><span><i style="background:var(--g4)"></i>Excellent</span><span><i style="background:var(--g3)"></i>Good</span><span><i style="background:var(--g2)"></i>Average</span><span><i style="background:var(--g1)"></i>Needs help</span><span><i style="background:var(--rest)"></i>Not done</span></div>
+   <div class="minis"><div><b>${cnt('present')}</b><span>present</span></div><div><b>${cnt('leave')}</b><span>leave</span></div><div><b>${cnt('absent')}</b><span>absent</span></div></div></div>`;
+}
+/* ---------- details behind a tap ---------- */
+function sheet(html, quiet){ dlg.innerHTML = `<form method="dialog" class="sheet">${html}<div class="acts"><button class="${quiet ? '' : 'pri'}" autofocus>Close</button></div></form>`; dlg.showModal(); dlg.scrollTop = 0; }
+const whereOf = (x, k) => k === 'cal' ? (x.writingDone ? 'Done' : 'Not done') : plab(x, k) || [k === 'sabaq' && x.sabaqPara ? 'Para ' + x.sabaqPara : '', x[k] || ''].filter(Boolean).join(' · ') || (didAct(x, k) ? '' : 'Not done');
+function daySheet(id, ds){
+  const s = stu(id), r = D.lessons[id] || [], x = r.find(y => y.date === ds), k = dayState(s, r, ds), staff = isP() || isT(), mk = marksFor(id).filter(m => m.date === ds);
+  sheet(`<h3>${esc(nice(ds))}</h3>${x && k === 'present' ? `<div class="full acl">${ACT.map(([a, name, help]) => `<div>${pic.ring([actCol(x, a)], pic.ic(a), 10)}<p><b>${name}</b><span class="muted">${esc(didAct(x, a) && a !== 'cal' && whereOf(x, a) || help)}${a === 'sabaq' && x.lines ? `<br>${plural(+x.lines, 'new line')}` : ''}</span></p><em style="color:${actCol(x, a) || 'var(--muted)'}">${gOf(x, a) != null ? gword(gOf(x, a)) : didAct(x, a) ? 'Done' : 'Not done'}</em></div>`).join('')}</div>
+   <div class="full" id="shPen">${countsHtml(id, tally([x], mk), mk)}</div>` : `<p class="full summary">${{ off:'Holiday. There was no class.', leave:'On leave.', absent:'Absent.', none:'The teacher has not filled the register for this day.', today:"Today's register is not filled yet.", pre:'Before joining the academy.' }[k]}</p>`}
+   ${x?.remarks ? `<div class="note1 full" style="margin:0"><span class="nd">Teacher's remark</span><p>${esc(x.remarks)}</p></div>` : ''}${staff && x ? `<button type="button" class="full" id="shEdit">Edit this lesson</button>` : ''}`);
+  if ($('#shPen')) $('#shPen').onclick = e => { const w = e.target.closest('button'); if (!w) return; dlg.close(); if (w.dataset.words) words.open(id, w.dataset.words); else noWordsSheet(id, w.dataset.v); };
+  if ($('#shEdit')) $('#shEdit').onclick = () => { dlg.close(); recordForm(id, ds); };
+}
+/* a count that was typed in the register has no words behind it: say so, and offer the page to practise instead */
+function noWordsSheet(id, k){
+  const x = (D.lessons[id] || []).filter(y => y.status === 'present' && PT.ready() && PT.ok(y.portions?.sabaq)).at(-1), pg = x && PT.pageOf(x.portions.sabaq.to);
+  sheet(`<h3>${{ mistake:'Mistakes', atkan:'Atkan (stops)', tajweed:'Tajweed' }[k]}</h3><p class="full summary">The teacher wrote these as a number, so the app does not know which words they were. ${isT() ? 'Mark the words with the pens in the Quran while listening, and they can be practised here.' : 'When the teacher marks the words in the Quran, you can practise each one here.'}</p>
+   <button type="button" class="full pri" id="shQ">${pg ? `Practise the latest sabaq, page ${PT.printed(pg)}` : 'Open the Quran to practise'}</button>`, true);
+  $('#shQ').onclick = () => { dlg.close(); if (pg) mz.openAt(id, pg, []); else location.hash = 'q-' + id; };
+}
+function actSheet(id, k){
+  const r = (D.lessons[id] || []).filter(x => x.status === 'present'), [, name, help] = ACT.find(a => a[0] === k), last = r.slice(-14), v = a => avg(a.map(x => gOf(x, k))), week = r.filter(x => x.date >= addDays(today(), -6)), month = r.filter(x => x.date >= addDays(today(), -29));
+  sheet(`<h3 class="sht">${pic.ic(k)}${name}</h3><p class="full muted" style="margin:-10px 0 0">${help}</p>
+   <div class="full rings three">${[['Last 7 days', week], ['Last 30 days', month], ['All lessons', r]].map(([t, a]) => { const d = a.filter(x => didAct(x, k)).length; return `<span class="rg">${pic.ring([v(a) != null ? gcol(v(a)) : d ? 'var(--g4)' : null], `<strong>${d}<small>/${a.length}</small></strong>`, 9)}<b>${t}</b><span style="color:${v(a) != null ? gcol(v(a)) : 'var(--muted)'}">${v(a) != null ? gword(v(a)) : d ? 'Done' : 'Not done'}</span></span>`; }).join('')}</div>
+   <p class="full ptitle" style="margin:4px 0 0">Last ${plural(last.length, 'lesson')}</p>
+   <div class="full gcols">${last.map(x => `<i style="height:${gOf(x, k) != null ? gOf(x, k) * 25 : didAct(x, k) ? 100 : 6}%;background:${actCol(x, k) || 'var(--rest)'}" title="${esc(nice(x.date))}: ${didAct(x, k) ? gword(gOf(x, k) ?? 4) : 'Not done'}"></i>`).join('')}</div>
+   <div class="full wh">${last.slice(-7).reverse().map(x => `<div><b>${esc(nice(x.date))}</b><span>${esc(whereOf(x, k))}${k === 'sabaq' && x.lines ? `, ${plural(+x.lines, 'line')}` : ''}</span></div>`).join('')}</div>`);
+}
+function paraSheet(id){
+  const s = stu(id), done = +s.paras_done || 0, r = (D.lessons[id] || []).filter(x => x.status === 'present'), cur = r.at(-1)?.sabaqPara ? +r.at(-1).sabaqPara : done + 1, g = hifzGoal(id, r, cur).para, rev = {};
+  for (const x of r) { const p = x.portions?.manzil; if (PT.ready() && PT.ok(p)) for (let n = PT.paraOf(PT.pageOf(p.from)); n <= PT.paraOf(PT.pageOf(p.to)); n++) rev[n] = x.date; else { const m = /para\s*(\d+)/i.exec(x.manzil || ''); if (m) rev[+m[1]] = x.date; } }
+  const ago = d => Math.round((parseD(today()) - parseD(d)) / 864e5);
+  sheet(`<h3>The 30 paras</h3><div class="full pmap">${Array.from({ length:30 }, (_, i) => { const n = i + 1, c = n <= done ? 'd' : n === cur ? 'c' : '', a = rev[n] ? ago(rev[n]) : null; return `<div class="${c}" style="--p:${c === 'c' && g ? g.at / g.pages * 100 : 0}%"><b>${n}</b>${c === 'd' && a != null ? `<small class="${a > 14 ? 'stale' : ''}">${a ? a + 'd' : 'today'}</small>` : ''}</div>`; }).join('')}</div>
+   <div class="full key" style="margin:0"><span><i style="background:var(--lit)"></i>Memorised (${done})</span>${cur <= 30 ? `<span><i style="background:linear-gradient(0deg,var(--lit) 45%,var(--soft) 45%)"></i>Learning now</span>` : ''}<span><i style="background:var(--soft)"></i>Still to come</span></div>
+   ${Object.keys(rev).length ? '<p class="full note" style="margin:0">The small number is how many days ago the para was last read in manzil. Orange means more than 14 days.</p>' : ''}`);
 }
 
 /* ---------- progress over time: Year / Month / Week ---------- */
@@ -642,15 +694,14 @@ function progressCard(s, r){
     if (m2 != null) why.push(`Mistakes, atkan and tajweed: about <b>${F1(m2)} a lesson</b>, ${cmp(down, 0.15, 'fewer than', 'more than')} before (${F1(m1)}).`);
     if (kind === 'help') why.push('More sabqi and manzil revision at home, and coming every day, will help most.');
   }
-  const maxL = Math.max(1, ...B.map(b => b.lines)), maxM = Math.max(1, ...B.map(b => b.mis || 0)), cols = `grid-template-columns:repeat(${n},minmax(0,1fr))`;
+  const maxL = Math.max(1, ...B.map(b => b.lines)), cols = `grid-template-columns:repeat(${n},minmax(0,1fr))`;
   return `<div class="card prog"><h3>Progress over time</h3>${seg('progMode', [['year','Year'],['month','Month'],['week','Week']], mode)}
-   <div class="verdict v-${kind}"><span class="vi" aria-hidden="true">${kind==='up'?'▲':kind==='help'?'!':kind==='steady'?'●':'…'}</span><div><b>${head}</b><p>${why.join(' ')}</p></div></div>
-   <p class="ptitle">New lines memorised each ${unit} <span class="muted">(taller is better)</span></p>
+   <div class="verdict v-${kind}"><span class="vi">${pic.ic(kind==='up'?'up':kind==='help'?'hand':kind==='steady'?'level':'clock')}</span><b>${head}</b></div>
+   <p class="ptitle">New lines each ${unit}</p>
    <div class="wbars" style="${cols}">${B.map(b => `<div class="wb ${b.now?'now':''}"><span class="wv">${b.days ? b.lines : ''}</span><i style="height:${b.days ? Math.max(4, b.lines/maxL*100) : 0}%"></i></div>`).join('')}</div>
    <div class="wlabels" style="${cols}">${B.map(b => `<span>${esc(b.label)}</span>`).join('')}</div>
-   <p class="ptitle">Mistakes, atkan and tajweed per lesson <span class="muted">(fewer is better)</span></p>
-   <div class="wmis" style="${cols}">${B.map(b => `<span class="wm" style="--m:${b.mis == null ? 0 : b.mis/maxM}">${b.mis == null ? '–' : F1(b.mis)}</span>`).join('')}</div>
-   <p class="note">${unit[0].toUpperCase() + unit.slice(1)}s with no class show no bar.</p></div>`;
+   ${pic.line(B.map(b => b.mis)) ? `<p class="ptitle">Mistakes a lesson <span class="muted">(lower is better)</span></p>${pic.line(B.map(b => b.mis))}` : ''}
+   <details class="inw"><summary>Read it in words</summary><p>${why.join(' ')} Mistakes here include atkan and tajweed. A ${unit} with no class shows no bar.</p></details></div>`;
 }
 
 /* ---------- daily notes for parents ---------- */
@@ -1042,7 +1093,7 @@ $('#nav').addEventListener('click', e => { if (e.target.closest('#more')) $('#na
 addEventListener('click', e => { if (!e.target.closest('#nav')) $('#nav').classList.remove('open'); });
 $('#main').addEventListener('click', async e => {
   const go = e.target.closest('[data-go]'); if (go) { location.hash = go.dataset.go; return; }
-  const wd = e.target.closest('[data-word],[data-words]'); if (wd) { wd.dataset.word ? mz.openAt(wd.dataset.sid, +wd.dataset.page, [wd.dataset.word]) : words.open(wd.dataset.sid, wd.dataset.words); return; }
+  const wd = e.target.closest('[data-word],[data-words]'); if (wd) { wd.dataset.word ? mz.openAt(wd.dataset.sid, +wd.dataset.page, wd.dataset.word.split(' ')) : words.open(wd.dataset.sid, wd.dataset.words); return; }
   const wa = e.target.closest('[data-wa]'); if (wa) { words.click(wa); return; }
   const sg = e.target.closest('[data-seg]'); if (sg) { setUi(sg.dataset.seg, sg.dataset.v); render(); return; }
   const sd = e.target.closest('[data-sumday]'); if (sd) { setUi('sumDay', sd.dataset.sumday); render(); return; }
@@ -1059,6 +1110,10 @@ $('#main').addEventListener('click', async e => {
     shareDialog({ title: a.title, sub: a.para ? 'Para ' + a.para + ' memorised, alhamdulillah.' : 'Well done, keep it up!', name: (s.name||'').split(' ')[0], date: a.awarded_on, kind: a.kind, link: a.is_public ? shareUrl(a.share_code) : null }); return; }
   if (b.dataset.a === 'shareGoal') { const s = stu(id), g = hifzGoal(id, D.lessons[id] || [], 31);
     shareDialog({ title: plural(g.week, 'new line') + ' this week', sub: 'Weekly hifz goal reached, ma sha Allah.', name: (s.name||'').split(' ')[0], date: today(), kind: 'goal', link: null }); return; }
+  if (b.dataset.a === 'noWords') { noWordsSheet(id, b.dataset.v); return; }
+  if (b.dataset.a === 'act') { actSheet(id, b.dataset.v); return; }
+  if (b.dataset.a === 'day') { daySheet(id, b.dataset.date); return; }
+  if (b.dataset.a === 'paraMap') { paraSheet(id); return; }
   if (b.dataset.a === 'stab') { setUi('stab', b.dataset.v); render(); return; }
   if (b.dataset.a === 'showAll') { SHOWALL.add(id); render(); return; }
   if (b.dataset.a === 'notesAll') { NOTESALL.add(id); render(); return; }
@@ -1087,7 +1142,7 @@ $('#main').addEventListener('change', async e => {
   const mv = e.target.dataset.move;
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
-fees = window.makeFees({ sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh, nice, av });
+fees = window.makeFees({ pic, sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh, nice, av });
 ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome: () => route === home() || route === 'announcements', render: () => render(), refresh });
 mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,

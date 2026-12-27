@@ -517,7 +517,14 @@ function place(sid, n){
   const inPara = last && last.to_page >= from && last.to_page <= to;
   return { pages: to - from + 1, from, at: inPara ? last.to_page - from + 1 : 0, on: inPara ? last.lesson_date : '' };
 }
-return { view, mount, card, place, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
+/* Where each word stands on a page, for the small pictures: lines of [word, start, width], from the right edge.
+   The widths are judged from the letters, so they are close and not exact. */
+const lays = {};
+function lay(p){
+  if (lays[p] === undefined) { lays[p] = null; getMeta().then(() => getPage(p)).then(ls => { lays[p] = ls.map(l => { const ws = (l.w || []).filter(w => !w[2]), len = ws.map(w => w[1].replace(/\p{M}/gu, '').length + 1), all = len.reduce((a, b) => a + b, 0) || 1; let at = 0; return ws.map((w, i) => { const o = [w[0], at / all, len[i] / all]; at += len[i]; return o; }); }); rerender(); }, () => {}); }
+  return lays[p];
+}
+return { view, mount, card, place, lay, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
   ayahName: (s, a) => +s > 1 ? `${SURAH[s - 1]} ${s}:${a}` : +a === 1 ? 'Al-Fatihah, Bismillah' : `Al-Fatihah 1:${a - 1}`, // as the print numbers them
   reset: () => { lisClose(); S = null; hist = {}; tests = {}; } };
 };

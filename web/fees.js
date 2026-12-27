@@ -1,6 +1,6 @@
 /* Fees: families send a screenshot of the fee they paid, the principal confirms it.
    Who can read what is enforced by the database (0006_fees.sql), not here. */
-window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me, isP, isS, isPa, ymd, today, render, refresh, nice }) => {
+window.makeFees = ({ pic, sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me, isP, isS, isPa, ymd, today, render, refresh, nice }) => {
   const BUCKET = 'fee-proofs';
   const F = { ready: false, plans: [], pays: [], waiting: [], late: [], month: '' };
   const family = () => isS() || isPa();
@@ -226,12 +226,20 @@ window.makeFees = ({ sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, fiel
       return `<div class="card feelate" role="status"><div class="grow"><b>Fee reminder</b><p>Assalamu alaikum. ${name} fee for <b>${esc(list)}</b> has not reached us yet${ls.length === 1 ? `. The last day to pay was ${esc(nice(ls[0].due_date))}` : ''}. Please pay when you can and send the screenshot here.${ls.some(x => x.was_rejected) ? ' A screenshot sent earlier was not accepted. Its reason is in the Fees list.' : ''}</p><p class="muted">If you have already paid, please ignore this message. JazakAllah khair.</p></div><button class="pri" data-fee="send" data-id="${esc(sid)}" data-fm="${esc(ls[0].fee_month)}">Send fee</button></div>`; }).join('');
   }
   const FAM = { waiting: ['Waiting', 'waiting'], confirmed: ['Confirmed', 'paid'], rejected: ['Not accepted', 'late'] };
+  // the last six months at a glance: paid, being checked, or needs you
+  function months(sid, ps){
+    const d = new Date();
+    return `<div class="fmon">${Array.from({ length: 6 }, (_, i) => { const m = ymd(new Date(d.getFullYear(), d.getMonth() - 5 + i, 1)), of = ps.filter(p => p.fee_month === m), late = F.late.some(x => x.student_id === sid && x.fee_month === m);
+      const p = of.find(x => x.status === 'confirmed') || of.find(x => x.status === 'waiting') || of[0], k = p?.status === 'confirmed' ? 'ok' : p?.status === 'waiting' ? 'wait' : late || p ? 'late' : '', say = { ok: 'Paid', wait: 'Being checked', late: 'Not paid', '': 'Nothing sent' }[k];
+      return `<button type="button" class="${k}" ${p && k !== 'late' ? `data-fee="review" data-id="${esc(p.id)}"` : `data-fee="send" data-id="${esc(sid)}" data-fm="${m}"`}>${pic.ic({ ok: 'tick', wait: 'clock', late: 'bang' }[k] || 'tick', k ? '' : 'none')}<b>${new Date(m + 'T12:00').toLocaleDateString('en-GB', { month: 'short' })}</b><span>${say}</span></button>`; }).join('')}</div>`;
+  }
   function card(sid){
     if (!F.ready || !family()) return '';
     const ps = F.pays.filter(p => p.student_id === sid);
     return `<div class="card"><div class="bar" style="margin:0 0 6px"><h3 class="grow" style="margin:0">Fees</h3><button class="sm pri" data-fee="send" data-id="${esc(sid)}">Send fee</button></div>
      <p class="muted" style="margin:0 0 8px">Send a screenshot after you pay. Only the principal sees it.</p>
-     ${ps.slice(0, 12).map(p => `<div class="feerow"><div class="grow"><b>${esc(mName(p.fee_month))}</b> · ${money(p.amount)}<br><span class="muted">Sent ${esc(nice(localDay(p.sent_at)))}${p.status === 'rejected' && p.reason ? ' · ' + esc(p.reason) : ''}</span></div><span class="pill fee-${FAM[p.status][1]}">${FAM[p.status][0]}</span><button class="sm" data-fee="review" data-id="${esc(p.id)}">View</button></div>`).join('') || '<p class="muted">Nothing sent yet.</p>'}</div>`;
+     ${months(sid, ps)}
+     ${ps.length ? '<p class="ptitle">What you sent</p>' : ''}${ps.slice(0, 12).map(p => `<div class="feerow"><div class="grow"><b>${esc(mName(p.fee_month))}</b> · ${money(p.amount)}<br><span class="muted">Sent ${esc(nice(localDay(p.sent_at)))}${p.status === 'rejected' && p.reason ? ' · ' + esc(p.reason) : ''}</span></div><span class="pill fee-${FAM[p.status][1]}">${FAM[p.status][0]}</span><button class="sm" data-fee="review" data-id="${esc(p.id)}">View</button></div>`).join('') || '<p class="muted">Nothing sent yet.</p>'}</div>`;
   }
 
   /* ---------- clicks ---------- */
