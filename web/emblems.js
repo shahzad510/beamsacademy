@@ -57,7 +57,7 @@ const ring = (n, r, s, id, d = PALM, t = 0) => many(n, (i, a) => `<path fill="ur
 const pearls = (n, r, s, c) => many(n, (i, a) => { const [x, y] = at(r, a).split(' '); return `<circle cx="${x}" cy="${y}" r="${s}"/>`; }).replace(/^/, `<g fill="${c}">`) + '</g>';
 
 const rayed = k => k === 'streak' || k === 'para';
-function medal(k, l, locked, count, lit, word, ink){
+function medal(k, l, locked, count, lit, word, ink, plain){
   const K = ink ? { ...KIND[k], ink } : KIND[k], id = 'em' + ++uid, m = METAL[l], [hi, mid, lo] = K.ink, L3 = l > 2, L2 = l > 1, R = L3 ? 104 : 108;
   const metal = [[0, m[0]], [.28, m[1]], [.5, m[0]], [.72, m[1]], [1, m[2]]], heart = K.heart(K.heartR);
   let band = '';
@@ -71,7 +71,7 @@ function medal(k, l, locked, count, lit, word, ink){
   } else if (rayed(k)) { // thirty rays, one for each day, or one for each para
     band = many(30, (i, a) => `<path d="M${at(60, a - 3.200)}L${at(88, a - 4.700)}Q${at(94, a)} ${at(88, a + 4.700)}L${at(60, a + 3.200)}Q${at(58, a)} ${at(60, a - 3.200)}Z" fill="${i < lit ? `url(#${id}n)` : '#ffffff'}" opacity="${i < lit ? 1 : .13}"/>`);
   } else { const b = K.band(); band = `<path d="${circle(90)}" fill="${lo}" opacity=".35"/>` + b.map((d, i) => strap(d, id, i ? 1.500 : 2)).join('') + (L2 ? ring(K.n, k === 'crown' ? 64 : k === 'sabaq' ? 63 : 60, k === 'crown' || k === 'sabqi' ? .62 : .9, id, PALM, 180 / K.n) : ''); }
-  const fin = L3 && k !== 'para' && k !== 'special' ? many(48, (i, a) => { const big = i % 6 === 0; return k === 'tarjama' || k === 'cal' ? '' : `<path d="M${at(100, a)}L${at(big ? 117 : 111, a)}" stroke="url(#${id}n)" stroke-width="${big ? 2 : 1.200}"/><path fill="${m[1]}" d="M${at(big ? 119.500 : 113, a)}L${at(big ? 114 : 110, a - 1.300)}L${at(big ? 111 : 107.500, a)}L${at(big ? 114 : 110, a + 1.300)}Z"/>`; }) : '';
+  const fin = L3 && !plain && k !== 'para' && k !== 'special' ? many(48, (i, a) => { const big = i % 6 === 0; return k === 'tarjama' || k === 'cal' ? '' : `<path d="M${at(100, a)}L${at(big ? 117 : 111, a)}" stroke="url(#${id}n)" stroke-width="${big ? 2 : 1.200}"/><path fill="${m[1]}" d="M${at(big ? 119.500 : 113, a)}L${at(big ? 114 : 110, a - 1.300)}L${at(big ? 111 : 107.500, a)}L${at(big ? 114 : 110, a + 1.300)}Z"/>`; }) : '';
   const jewels = !L2 ? '' : k === 'tarjama' ? [[120, 30], [44, 214], [196, 214]].slice(0, L3 ? 3 : 1).map(([x, y]) => gem(x + ' ' + y, 4.200, K.jewel, m)).join('') : k === 'cal' ? (L3 ? [0, 90, 180, 270] : [0, 180]).map(a => gem(at(k === 'cal' && a % 180 ? 90 : 93, a), 4.200, K.jewel, m)).join('') : rayed(k) || k === 'special' ? '' : many(8, (i, a) => !L3 && i % 2 ? '' : gem(at({ sabaq: 90, sabqi: 91, manzil: 90, tajweed: 95, crown: 92 }[k], a + (k === 'manzil' ? 22.500 : 0)), L3 ? 4 : 3.200, K.jewel, m));
   const cy = k === 'tarjama' ? 134 : 120, field = `<path d="${heart}" fill="url(#${id}h)" stroke="url(#${id}m)" stroke-width="${L2 ? 3 : 2.400}"/>${L2 ? `<path d="${K.heart(K.heartR - 5)}" fill="none" stroke="${m[1]}" stroke-width=".9" opacity=".8"/>` : ''}`;
   const label = k === 'para' ? 'PARA' : count === 1 ? 'day' : 'days', text = rayed(k) ? `<text x="120" y="${count > 99 ? 134 : 136}" text-anchor="middle" fill="url(#${id}t)" font-family="Instrument Sans,Arial,sans-serif" font-weight="700" font-size="${count > 99 ? 42 : 50}">${+count}</text><text x="120" y="153" text-anchor="middle" fill="${m[0]}" font-family="Instrument Sans,Arial,sans-serif" font-weight="600" font-size="12">${label}</text>`
@@ -83,6 +83,18 @@ function medal(k, l, locked, count, lit, word, ink){
    ${fin}<path d="${K.shape(R)}" fill="url(#${id}r)" stroke="${m[3]}" stroke-width="1"/><path d="${K.shape(R - 3.500)}" fill="url(#${id}v)"/><path d="${K.shape(R - 6)}" fill="url(#${id}m)"/><path d="${K.shape(R - 9)}" fill="url(#${id}e)" stroke="${lo}" stroke-width="1.500"/>
    ${band}${k === 'tarjama' ? '' : field}${jewels}${text}${shine}</svg>`;
 }
-return { tone: k => KIND[k].ink, emblem: (k, l, locked) => medal(k, l || 1, locked), streak: (n, l, locked, lit = 30) => medal('streak', l, locked, n, lit),
+/* Kohinoor, the rare one that only the principal gives: the golden medallion of the same award, set in a wide
+   collar of night enamel with a ring of palmettes, sixteen diamonds and a crown of light around it. */
+const GEM = (p, r, a) => { const [x, y] = p.split(' ').map(Number), q = (R, t) => { const z = (t - 90) * Math.PI / 180; return f1(R * Math.cos(z)) + ' ' + f1(R * Math.sin(z)); }, o = Array.from({ length: 8 }, (_, i) => i * 45 + 22.5), S = ['#ffffff', '#cfe3f7', '#f4faff', '#9fc0e2', '#e4f0fb', '#7fa6cf', '#d8e9f9', '#b7d2ee'];
+  return `<g transform="translate(${x} ${y}) rotate(${f1(a)})"><circle r="${f1(r * 1.42)}" fill="#6e4708"/><circle r="${f1(r * 1.27)}" fill="#fff6cf"/>${o.map((t, i) => `<path d="M${q(r, t)}L${q(r, t + 45)}L${q(r * .52, t + 45)}L${q(r * .52, t)}Z" fill="${S[i]}"/>`).join('')}<path d="M${o.map(t => q(r * .52, t)).join('L')}Z" fill="#f7fbff"/><path d="M${q(r * .52, 292)}L${q(r * .52, 22)}L0 0Z" fill="#fff"/></g>`; };
+function kohinoor(k){
+  const id = 'ko' + ++uid, m = METAL[3], [hi, mid, lo] = KIND[k].ink, inner = medal(k, 3, false, 0, 0, null, null, true), a16 = 360 / 16;
+  const rays = many(96, (i, a) => `<path d="M${at(104, a)}L${at(i % 6 === 0 ? 119.500 : i % 3 === 0 ? 116 : 112.500, a)}" stroke="url(#${id}n)" stroke-width="${i % 3 === 0 ? 1.500 : .8}" stroke-linecap="round"/>`);
+  return `<svg class="emb koh" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" aria-hidden="true"><defs>${grad(id + 'm', [[0, m[0]], [.28, m[1]], [.5, m[0]], [.72, m[1]], [1, m[2]]])}<radialGradient id="${id}n" gradientUnits="userSpaceOnUse" cx="120" cy="120" r="120"><stop offset=".8" stop-color="${m[1]}"/><stop offset="1" stop-color="${m[2]}"/></radialGradient><radialGradient id="${id}e" gradientUnits="userSpaceOnUse" cx="120" cy="120" r="108"><stop offset=".7" stop-color="${mid}"/><stop offset="1" stop-color="#07080f"/></radialGradient></defs>
+   ${rays}<path d="${lobes(16, 103, 1.05, a16 / 2)}" fill="url(#${id}m)" stroke="${m[3]}" stroke-width=".8"/><path d="${lobes(16, 100, 1.04, a16 / 2)}" fill="url(#${id}e)"/>
+   <path d="${weave(32, 7, 101)}" fill="none" stroke="url(#${id}m)" stroke-width=".9" opacity=".75"/>${ring(16, 92, .78, id, PALM, a16 / 2)}${many(16, (i, a) => GEM(at(99, a), i % 2 ? 3.900 : 5.800, a))}
+   <path d="${circle(87)}" fill="${lo}" stroke="url(#${id}m)" stroke-width="2.200"/><g transform="translate(120 120) scale(.8) translate(-120 -120)">${inner.replace('<svg ', '<svg width="240" height="240" ')}</g></svg>`;
+}
+return { kohinoor, tone: k => KIND[k].ink, emblem: (k, l, locked) => l > 3 ? kohinoor(k) : medal(k, l || 1, locked), streak: (n, l, locked, lit = 30) => medal('streak', l, locked, n, lit),
   para: (n, locked) => medal('para', 3, locked, n, n), special: (word, ink) => medal('special', 3, false, 0, 0, word, ink) };
 };

@@ -42,7 +42,7 @@ const fromRow = r => ({ id:r.id, date:r.lesson_date, sabaqPara:r.sabaq_para, sab
   manzil:r.manzil, manzilGrade:r.manzil_grade, mistakes:r.mistakes, atkan:r.atkan, tajweed:r.tajweed, revision:r.revision, calligraphy:r.calligraphy, callNote:r.calligraphy_note, remarks:r.remarks,
   status:r.status || 'present', portions:r.portions || {}, tarjama:r.tarjama, tarjamaGrade:r.tarjama_grade, writingDone:r.writing_done, writingGrade:r.writing_grade });
 /* ---------- exact portions (surah, ayat, pages) ---------- */
-const PT = window.makePortions({ esc }), pic = window.makePics({ esc }), emb = window.makeEmblems();
+const PT = window.makePortions({ esc }), pic = window.makePics({ esc }), emb = window.makeEmblems(), avs = window.makeAvatars();
 let share; // sharing an award, made with the other parts at the end
 PT.load().then(ok => { if (ok && typeof render === 'function' && me) render(); });
 const PS = [['sabqi','Sabqi'],['sabaq','Sabaq'],['manzil','Manzil'],['tarjama','Tarjama']];
@@ -89,9 +89,10 @@ async function loadAll(){
     q(sb.from('classes').select('*').order('name'), 'Loading classes'),
     q(sb.from('students').select('*').order('name'), 'Loading students'),
   ]);
-  D.teachers = t; D.classes = c; D.students = s;
+  D.teachers = t; D.classes = c; D.students = s; D.koh = null;
   const [st, hol] = await Promise.all([sb.from('academy_settings').select('*').maybeSingle(), sb.from('holidays').select('*').order('holiday_date')]);
   if (st.data) D.off = st.data.weekly_off || []; D.holidays = hol.data || [];
+  await loadPhotos();
   if (isP()) {
     D.profiles = await q(sb.from('profiles').select('*').order('created_at'), 'Loading accounts');
     D.links = await q(sb.from('parent_students').select('*'), 'Loading parents');
@@ -105,6 +106,13 @@ async function loadAll(){
     D.latestNote = {}; for (const n of data || []) if (!D.latestNote[n.student_id]) D.latestNote[n.student_id] = n;
   }
   if (!isS()) D.recent = (await q(sb.from('lessons').select('*').order('lesson_date', { ascending:false }).limit(15), 'Loading lessons')).map(r => ({ ...fromRow(r), student_id:r.student_id }));
+}
+/* Photos are in a private store, so each one needs a link that works for a day. The pictures need script 0014. */
+const PHOTO = { ready: false, url: {} };
+async function loadPhotos(){
+  const rows = [...D.students, ...D.teachers]; PHOTO.ready = rows.length ? rows.some(x => 'photo' in x) : isP() && !(await sb.from('students').select('photo').limit(1)).error;
+  const need = [...new Set(rows.map(x => x.photo).filter(p => p && !p.startsWith('av:') && !PHOTO.url[p]))]; if (!need.length) return;
+  const { data } = await sb.storage.from('people').createSignedUrls(need, 86400); for (const x of data || []) if (x.signedUrl) PHOTO.url[x.path] = x.signedUrl;
 }
 async function loadStudent(sid){
   const [l, a] = await Promise.all([
@@ -153,8 +161,11 @@ const IC = { overview:'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z'
   students:'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-3.300 2.700-5.500 6-5.500s6 2.200 6 5.500M16 4.800a3.500 3.500 0 0 1 0 6.500M18 15c2 .8 3 2.500 3 5', classes:'M4 5a1 1 0 0 1 1-1h5v7H4zM14 4h5a1 1 0 0 1 1 1v6h-6zM4 15h6v5H5a1 1 0 0 1-1-1zM14 15h6v4a1 1 0 0 1-1 1h-5z',
   teachers:'M3 9.500L12 5l9 4.500-9 4.500zM7 12v4.500c0 1.300 2.300 2.500 5 2.500s5-1.200 5-2.500V12M21 9.500V15', calendar:'M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 10.500h16M8 3.500V7M16 3.500V7', fees:'M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 7l11-3v3M20 11h-4a2 2 0 0 0 0 4h4',
   feedback:'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.500 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', people:'M12 3.500l7 2.500v5.500c0 4.200-2.900 7.400-7 9-4.100-1.600-7-4.800-7-9V6zM9 12l2.200 2.200L15.200 10', announcements:'M4 10v4a1 1 0 0 0 1 1h3l8 4.500V4.500L8 9H5a1 1 0 0 0-1 1zM8 15l1 5h2.500M19 9.500a3.500 3.500 0 0 1 0 5', more:'M5 12h.01M12 12h.01M19 12h.01', quran:'M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13' };
+IC.awards = 'M12 3.500l2 1.600 2.600-.200.700 2.500 2.200 1.300-.900 2.400.900 2.400-2.200 1.300-.700 2.500-2.600-.200-2 1.600-2-1.600-2.600.200-.700-2.500-2.200-1.300.900-2.400-.900-2.400 2.200-1.300.700-2.500 2.600.200zM9 17l-1 4 4-1.800 4 1.800-1-4M9.500 11.200l1.800 1.700 3.200-3.500';
 const ic = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
-const av = name => { const w = String(name || '?').replace(/^(qari|qaria|hafiz|hafiza|ustadha?|ustaad|ustad|mr|mrs|ms|maulana)\.?\s+/i, '').split(/\s+/), n = (w[0]?.[0] || '') + (w.length > 1 ? w[w.length-1][0] || '' : '');
+/* a person's circle: their photo or drawn avatar when they have one, else the first letters of the name */
+const av = (name, photo) => { const pic1 = photo ? photo.startsWith('av:') ? avs.draw(photo.slice(3)) : PHOTO.url[photo] ? `<img src="${esc(PHOTO.url[photo])}" alt="">` : '' : ''; if (pic1) return `<span class="av pic" aria-hidden="true">${pic1}</span>`;
+  const w = String(name || '?').replace(/^(qari|qaria|hafiz|hafiza|ustadha?|ustaad|ustad|mr|mrs|ms|maulana)\.?\s+/i, '').split(/\s+/), n = (w[0]?.[0] || '') + (w.length > 1 ? w[w.length-1][0] || '' : '');
   return `<span class="av t${[...String(name)].reduce((a,c) => a + c.charCodeAt(0), 0) % 4}" aria-hidden="true">${esc(n.toUpperCase())}</span>`; };
 const nice = ds => { if (!/^\d{4}-\d\d-\d\d/.test(ds || '')) return ds || ''; const d = parseD(ds.slice(0,10)), n = Math.round((parseD(today()) - d) / 864e5);
   return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year:'numeric' }) }); };
@@ -289,7 +300,7 @@ async function start(){
     $('#load').textContent = 'Loading your data…'; $('#load').hidden = false; $('#gateBox').innerHTML = '';
     await loadAll();
     const name = isS() ? (stu(me.student_id)?.name || me.full_name) : isT() ? (tch(me.teacher_id)?.name || me.full_name) : (me.full_name || me.email);
-    $('#whoName').textContent = name || ''; $('#whoAv').outerHTML = av(name).replace('<span', '<span id="whoAv"');
+    $('#whoName').textContent = name || ''; whoPic(name);
     $('#whoRole').textContent = isP() ? 'Principal' : isT() ? 'Teacher portal' : isPa() ? 'Parent portal' : 'Student portal';
     $('#splash').hidden = true; $('#app').hidden = false;
     const want = ui.route && allowed(ui.route) ? ui.route : home();
@@ -299,6 +310,7 @@ async function start(){
   } catch (e) { console.error(e); gate(`<div class="login"><h2>Could not load</h2><p>${esc(e.message||e)}</p><button class="pri" onclick="location.reload()">Try again</button></div>`); }
   finally { starting = false; }
 }
+function whoPic(name){ const x = isS() ? stu(me.student_id) : isT() ? tch(me.teacher_id) : null; $('#whoAv').outerHTML = av(name, x?.photo).replace('<span', '<span id="whoAv"'); }
 async function signOut(){ saveUi(); mz.reset(); words.reset(); fees.reset(); ann.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
 $('#signOut').onclick = signOut;
 $('#myPw').onclick = () => changePassword(false);
@@ -340,7 +352,7 @@ function allowed(r){
   if (isS()) return r === 'me';
   if (r.startsWith('s-')) return !!stu(r.slice(2));
   if (isPa()) return r === 'kids';
-  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback','fees','announcements'].includes(r));
+  return ['overview','students','register'].includes(r) || (isT() && r === 'feedback') || (isP() && ['classes','teachers','people','calendar','feedback','fees','awards','announcements'].includes(r));
 }
 
 /* ---------- views ---------- */
@@ -358,16 +370,16 @@ function vOverview(){
    ${isP() && D.students.length ? `<div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="stat"><b>${all.length}</b><span>Students</span></div><div class="stat"><b>${D.teachers.filter(t=>t.active).length}</b><span>Teachers</span></div><div class="stat"><b>${cl.length}</b><span>Classes</span></div></div>` : ''}
    ${cl.length ? `<h3 class="sec">Classes</h3>` : ''}
    <div class="grid">${cl.map(c => { const k = studentsIn(c.id).filter(s => s.status === 'active'), d = k.filter(s => got.has(s.id)).length; return `<div class="card cls"><div><h3 style="margin:0 0 2px">${esc(c.name)}${demoTag(c)}</h3><div class="muted">${isP() ? esc(tch(c.teacher_id)?.name || 'No teacher yet') + '<br>' : ''}${esc(c.timing||'')}</div></div>
-     ${isP() ? `<div class="avs" style="margin-top:6px">${k.slice(0,6).map(s => av(s.name)).join('')}${k.length > 6 ? `<span class="av">+${k.length - 6}</span>` : ''}</div>` : ''}
+     ${isP() ? `<div class="avs" style="margin-top:6px">${k.slice(0,6).map(s => av(s.name, s.photo)).join('')}${k.length > 6 ? `<span class="av">+${k.length - 6}</span>` : ''}</div>` : ''}
      <div style="margin-top:auto"><div class="muted" style="font-size:14px;margin-bottom:6px">${k.length ? `${d} of ${k.length} recorded today` : 'No students yet'}</div><div class="track"><i style="width:${k.length ? d/k.length*100 : 0}%"></i></div></div></div>`; }).join('')}</div>
    ${isT() && st.length ? `<h3 class="sec">My students</h3><div class="list">${st.sort(byName).map(studentItem).join('')}</div>` : ''}
    <h3 class="sec">Latest lessons</h3>
-   ${D.recent.length ? `<div class="list">${D.recent.slice(0,8).map(r => { const n = stu(r.student_id)?.name || ''; return `<a class="item" href="#s-${esc(r.student_id)}">${av(n)}<div class="main"><b>${esc(n)}</b><span>${lessonText(r)}</span></div><div class="side"><b>${r.lines ? esc(r.lines) + ' lines' : '–'}</b>${r.mistakes != null ? esc(r.mistakes) + (+r.mistakes === 1 ? ' mistake · ' : ' mistakes · ') : ''}${esc(nice(r.date))}</div></a>`; }).join('')}</div>` : '<div class="empty">No lessons logged yet.</div>'}`;
+   ${D.recent.length ? `<div class="list">${D.recent.slice(0,8).map(r => { const n = stu(r.student_id)?.name || ''; return `<a class="item" href="#s-${esc(r.student_id)}">${av(n, stu(r.student_id)?.photo)}<div class="main"><b>${esc(n)}</b><span>${lessonText(r)}</span></div><div class="side"><b>${r.lines ? esc(r.lines) + ' lines' : '–'}</b>${r.mistakes != null ? esc(r.mistakes) + (+r.mistakes === 1 ? ' mistake · ' : ' mistakes · ') : ''}${esc(nice(r.date))}</div></a>`; }).join('')}</div>` : '<div class="empty">No lessons logged yet.</div>'}`;
 }
 /* one student in a list */
 function studentItem(s){
   const p = +s.paras_done || 0, login = isP() && loginOfStudent(s.id);
-  return `<a class="item" href="#s-${esc(s.id)}">${av(s.name)}<div class="main"><b>${esc(s.name)}</b>${demoTag(s)}${s.status!=='active'?' <span class="pill">'+esc(s.status)+'</span>':''}<span>${[esc(cls(s.class_id)?.name || 'No class yet'), s.father_name ? 'Father: ' + esc(s.father_name) : '', s.age ? 'Age ' + esc(s.age) : ''].filter(Boolean).join(' · ')}</span></div>
+  return `<a class="item" href="#s-${esc(s.id)}">${av(s.name, s.photo)}<div class="main"><b>${esc(s.name)}</b>${demoTag(s)}${s.status!=='active'?' <span class="pill">'+esc(s.status)+'</span>':''}<span>${[esc(cls(s.class_id)?.name || 'No class yet'), s.father_name ? 'Father: ' + esc(s.father_name) : '', s.age ? 'Age ' + esc(s.age) : ''].filter(Boolean).join(' · ')}</span></div>
     ${isP() ? `<div class="side hidem">${login ? 'Login<b>' + esc(login) + '</b>' : 'No login yet'}</div>` : ''}<div class="prg"><b>${p}</b> of 30<span class="hidem"> paras</span><div class="track"><i style="width:${p/30*100}%"></i></div></div></a>`;
 }
 function vStudents(){
@@ -383,7 +395,7 @@ function vStudents(){
 function vTeachers(){
   return `<div class="bar"><h2 class="grow">Teachers</h2><button class="pri" data-a="addTeacher">Add teacher</button></div>
   <p class="lead">To let a teacher sign in, press <b>Edit</b> and give them a username and password. They don't need an email.</p>
-  ${D.teachers.length ? `<div class="list">${D.teachers.map(x => { const acc = D.profiles.find(p => p.role==='teacher' && p.teacher_id===x.id); return `<div class="item">${av(x.name)}<div class="main"><b>${esc(x.name)}</b>${demoTag(x)}${x.active?'':' <span class="pill">inactive</span>'}<span>${[esc(x.subject||''), esc(D.classes.filter(c => c.teacher_id === x.id).map(c => c.name).join(', ') || 'No class yet'), esc(x.phone||'')].filter(Boolean).join(' · ')}</span><span>${acc ? 'Signs in as ' + esc(acc.username || acc.email) : 'No login yet'}</span></div><button class="sm" data-a="editTeacher" data-id="${esc(x.id)}">Edit</button></div>`; }).join('')}</div>` : '<div class="empty">No teachers yet.</div>'}`;
+  ${D.teachers.length ? `<div class="list">${D.teachers.map(x => { const acc = D.profiles.find(p => p.role==='teacher' && p.teacher_id===x.id); return `<div class="item">${av(x.name, x.photo)}<div class="main"><b>${esc(x.name)}</b>${demoTag(x)}${x.active?'':' <span class="pill">inactive</span>'}<span>${[esc(x.subject||''), esc(D.classes.filter(c => c.teacher_id === x.id).map(c => c.name).join(', ') || 'No class yet'), esc(x.phone||'')].filter(Boolean).join(' · ')}</span><span>${acc ? 'Signs in as ' + esc(acc.username || acc.email) : 'No login yet'}</span></div><button class="sm" data-a="editTeacher" data-id="${esc(x.id)}">Edit</button></div>`; }).join('')}</div>` : '<div class="empty">No teachers yet.</div>'}`;
 }
 function vClasses(){
   const opts = sel => `<option value="">No class</option>` + D.classes.map(c => `<option value="${esc(c.id)}" ${sel===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
@@ -424,7 +436,7 @@ function vPeople(){
   ${pwReqCard()}
   <p class="lead">Teachers and parents make their own accounts. Approve them here and link them to a teacher record or to their children. Student logins are made from each student's Edit form.</p>
   ${strays.length ? `<div class="alert"><div class="grow"><b>${strays.length} student login${strays.length>1?'s are':' is'} not linked to a student:</b> ${strays.map(p => esc((p.email||'').split('@')[0])).join(', ')}.<br>To fix: open that student's Edit form, type the same username and a PIN, and press Save.</div></div>` : ''}
-  ${rows.length ? `<div class="list">${rows.map(p => `<div class="item">${av(p.full_name || p.email)}<div class="main"><b>${esc(p.full_name||'No name')}</b> ${p.role==='pending'?'<span class="pill demo">Waiting</span>':`<span class="pill">${esc(ROLE[p.role]||p.role)}</span>`}<span>${esc(p.email||'')}</span>${linked(p) ? `<span>${esc(linked(p))}</span>` : ''}</div><button class="sm ${p.role==='pending'?'pri':''}" data-a="editPerson" data-id="${esc(p.id)}">${p.role==='pending'?'Approve':'Edit'}</button></div>`).join('')}</div>` : '<div class="empty">No other accounts yet. Share the app link with your teachers and ask them to create an account.</div>'}`;
+  ${rows.length ? `<div class="list">${rows.map(p => `<div class="item">${av(p.full_name || p.email, tch(p.teacher_id)?.photo)}<div class="main"><b>${esc(p.full_name||'No name')}</b> ${p.role==='pending'?'<span class="pill demo">Waiting</span>':`<span class="pill">${esc(ROLE[p.role]||p.role)}</span>`}<span>${esc(p.email||'')}</span>${linked(p) ? `<span>${esc(linked(p))}</span>` : ''}</div><button class="sm ${p.role==='pending'?'pri':''}" data-a="editPerson" data-id="${esc(p.id)}">${p.role==='pending'?'Approve':'Edit'}</button></div>`).join('')}</div>` : '<div class="empty">No other accounts yet. Share the app link with your teachers and ask them to create an account.</div>'}`;
 }
 function vKids(){
   const kids = D.students.sort(byName);
@@ -441,7 +453,7 @@ function kidCard(s){
   if (!r && !kidCard[s.id]) { kidCard[s.id] = 1; loadStudent(s.id).catch(() => {}).then(() => { delete kidCard[s.id]; if (route === 'kids' && D.lessons[s.id]) render(); }); }
   const x = (r || []).filter(y => y.status === 'present').at(-1), cur = x?.sabaqPara ? +x.sabaqPara : p + 1, g = r && hifzGoal(s.id, r, cur), from = addDays(today(), -6);
   const t = x && tally(r.filter(y => y.date >= from), marksFor(s.id).filter(m => m.date >= from)), used = k => r.some(y => didAct(y, k)), f = t ? focus(t, used) : [], v = t?.n ? verdictText(t, used, f, 'week') : null;
-  return `<a class="card kid" href="#s-${esc(s.id)}"><div class="hero"><div><h2>${esc(s.name)}</h2><p class="hs" style="margin-inline:auto">${esc(cls(s.class_id)?.name || '')}</p></div>${rays(p, 30, cur, p, 'of 30 paras', g?.para ? g.para.at / g.para.pages : .3)}</div>
+  return `<a class="card kid" href="#s-${esc(s.id)}"><div class="hero"><div><h2>${s.photo ? av(s.name, s.photo) : ''}${esc(s.name)}</h2><p class="hs" style="margin-inline:auto">${esc(cls(s.class_id)?.name || '')}</p></div>${rays(p, 30, cur, p, 'of 30 paras', g?.para ? g.para.at / g.para.pages : .3)}</div>
    <div class="in">${v ? `<div class="kv"><h3>${v.big}</h3>${scale(v.w)}<p>Present <b>${plural(t.n, 'day')}</b>, <b>${plural(t.lines, 'new line')}</b> memorised.</p></div>
    ${f[0] ? `<div class="kfoc">${chip(f[0].icon)}<div><small>Focus on this at home</small><b>${f[0].name}</b><p>${f[0].home}</p></div></div>` : ''}` : `<p class="muted" style="margin:0">${!r ? 'Loading…' : x ? `No lessons in the last 7 days. The last one was ${esc(nice(x.date))}.` : 'No lessons yet.'}</p>`}
    ${n ? `<div class="note1 ${n.note_date === today() ? 'today' : ''}"><span class="nd">Teacher's note · ${esc(nice(n.note_date))}</span><p>${esc(n.note)}</p></div>` : ''}${D.awards[s.id]?.length ? `<div><p class="ptitle">Awards</p><div class="abs">${D.awards[s.id].slice(0, 4).map(a => `<span class="abd">${awBadge(a)}<span>${esc(a.title)}</span></span>`).join('')}</div></div>` : ''}<span class="go">See ${first}'s progress →</span></div></a>`;
@@ -479,7 +491,7 @@ function vStudent(id){
    fees: () => fees.card(id) || '<div class="empty">Fees could not be loaded. Please try again later.</div>',
   };
   return `${isS() ? '' : `<div class="bar sbar"><a class="back grow" href="#${isPa() ? 'kids' : 'students'}">← ${isPa() ? 'My children' : 'All students'}</a>${isP() ? `<button data-a="editStudent" data-id="${esc(id)}">Edit details</button>` : ''}${canLog ? `<button data-a="paras" data-id="${esc(id)}">Update paras</button><button class="pri" data-a="addRecord" data-id="${esc(id)}">Log today's lesson</button>` : ''}</div>`}
-  <section class="hero"><div><h2>${isS() ? 'Assalamu alaikum, '+esc(first) : esc(s.name)}</h2><p class="hs">${[esc(c?.name || ''), esc(tch(c?.teacher_id)?.name || '')].filter(Boolean).join(' · ')}${demoTag(s)}</p>
+  <section class="hero"><div><h2>${s.photo ? av(s.name, s.photo) : ''}${isS() ? 'Assalamu alaikum, '+esc(first) : esc(s.name)}</h2><p class="hs">${[esc(c?.name || ''), esc(tch(c?.teacher_id)?.name || '')].filter(Boolean).join(' · ')}${demoTag(s)}</p>
     ${cur > 30 ? '' : `<div class="now"><div><b>Para ${cur}</b><span>${g.para ? g.para.guess && g.para.left === 1 ? 'on the last pages' : `${g.para.guess && g.para.at ? 'about ' : ''}${g.para.at} of ${g.para.pages} pages` : ''}</span></div>${g.para ? `${pic.strip(g.para.at, g.para.pages)}<small>${!g.para.at ? 'Just starting. Bismillah!' : g.para.left > (g.para.guess ? 1 : 0) ? `${plural(g.para.left, 'page')} left${g.para.weeks ? `, about ${plural(g.para.weeks, 'week')}` : ''}` : 'Almost finished, ma sha Allah!'}</small>` : ''}</div>`}</div>
    <button class="fanb" data-a="paraMap" data-id="${esc(id)}" aria-label="See all 30 paras">${rays(done, 30, cur, done, 'of 30 paras<br><u>See all 30</u>', g.para ? g.para.at / g.para.pages : .3)}</button></section>
   ${newAwards(id)}
@@ -866,27 +878,30 @@ function vRegister(){
     });
     return '<p class="muted">Loading the register…</p>';
   }
-  const pbtn = (sid, sess, x) => { if (!PT.ready()) return ''; const v = plab(x, sess), sg = !v && suggest(REG.prev?.[sid] || [], x.portions || {})[sess];
-    return `<button type="button" class="pbtn ${v ? 'set' : ''}" data-pick="${esc(sid)}" data-sess="${sess}">${v ? esc(v) : sg && PT.ok(sg) ? `<span class="muted">Suggested: ${esc(PT.label(sg))}</span>` : '<span class="muted">+ Surah and ayat</span>'}</button>`; };
-  const chips = (sid, k, val) => `<div class="chips" role="group">${[4,3,2,1].map(g => `<button type="button" class="chip g${g} ${val===g?'on':''}" data-reg="${esc(sid)}" data-k="${k}" data-v="${g}" title="${GR[g]}">${GR[g]}</button>`).join('')}</div>`;
-  const filled = kids.filter(k => REG.rows[k.id]?.id || REG.dirty.has(k.id)).length;
-  return `<div class="bar"><h2 class="grow">Class register</h2></div>
-  <div class="bar" style="margin-bottom:12px"><select id="regClass" aria-label="Class" style="flex:2;max-width:380px">${cl.map(c => `<option value="${esc(c.id)}" ${c.id===cid?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
-   <input id="regDate" type="date" value="${esc(date)}" max="${today()}" aria-label="Date" style="flex:1;max-width:200px"></div>
-  ${isOffDay(date) ? `<div class="alert">This day is a weekly off day or holiday. You can still record lessons if class was held.</div>` : ''}
-  <p class="muted" style="margin:0 0 16px">Tap to fill in, then press Save. Tap a grade again to clear it.</p>
-  <div class="reg">${kids.map(k => { const x = REG.rows[k.id] || {}; const pres = (x.status || 'present') === 'present'; return `<div class="card regc ${REG.dirty.has(k.id)?'dirty':''} ${x.id&&!REG.dirty.has(k.id)?'saved':''}">
-   <div class="regh">${av(k.name)}<b>${esc(k.name)}${demoTag(k)}</b>${x.id && !REG.dirty.has(k.id) ? '<span class="ok">✓ Saved</span>' : ''}<div class="chips">${[['present','Present'],['absent','Absent'],['leave','Leave']].map(([v,t]) => `<button type="button" class="chip st ${(x.status||'present')===v?'on':''}" data-reg="${esc(k.id)}" data-k="status" data-v="${v}">${t}</button>`).join('')}</div></div>
-   ${pres ? `<div class="regg">
-    <div class="f">Sabqi${pbtn(k.id,'sabqi',x)}${chips(k.id,'sabqiGrade',x.sabqiGrade)}</div>
-    <div class="f">Sabaq${pbtn(k.id,'sabaq',x)}<div class="rowin"><select data-regin="${esc(k.id)}" data-k="sabaqPara" aria-label="Para"><option value="">Para</option>${Array.from({length:30},(_,i)=>`<option value="${i+1}" ${+x.sabaqPara===i+1?'selected':''}>Para ${i+1}</option>`).join('')}</select><input type="number" min="0" inputmode="numeric" placeholder="Lines" value="${esc(x.lines??'')}" data-regin="${esc(k.id)}" data-k="lines" aria-label="Lines"></div>${paraWarn(x.sabaqPara, x.portions?.sabaq, x.sabaq, `data-usepara="${esc(k.id)}"`)}${chips(k.id,'sabaqGrade',x.sabaqGrade)}</div>
-    <div class="f">Manzil${pbtn(k.id,'manzil',x)}${chips(k.id,'manzilGrade',x.manzilGrade)}</div>
-    <div class="f">Tarjama${pbtn(k.id,'tarjama',x)}${chips(k.id,'tarjamaGrade',x.tarjamaGrade)}</div>
-    <div class="f">Calligraphy of sabaq<div class="chips"><button type="button" class="chip ${x.writingDone===true?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="true">Written ✓</button><button type="button" class="chip ${x.writingDone===false?'on':''}" data-reg="${esc(k.id)}" data-k="writingDone" data-v="false">Not done</button></div>${x.writingDone ? chips(k.id,'writingGrade',x.writingGrade) : ''}</div>
-    ${[['mistakes','Mistakes'],['atkan','Atkan (stops)'],['tajweed','Tajweed mistakes']].map(([f,t]) => `<div class="f">${t}<div class="rowin"><button type="button" class="chip" data-step="${esc(k.id)}" data-f="${f}" data-d="-1" aria-label="One less">−</button><input type="number" min="0" inputmode="numeric" value="${esc(x[f]??'')}" data-regin="${esc(k.id)}" data-k="${f}" aria-label="${t}"><button type="button" class="chip" data-step="${esc(k.id)}" data-f="${f}" data-d="1" aria-label="One more">+</button></div></div>`).join('')}
-   </div>` : ''}
-   <label class="regnote">Note for parents <span class="muted">(students don't see it)</span><input type="text" maxlength="2000" placeholder="Optional: how was today?" value="${esc(REG.notes?.[k.id] || '')}" data-regnote="${esc(k.id)}"></label></div>`; }).join('') || '<div class="empty">No active students in this class.</div>'}</div>
-  <div class="savebar"><span><b>${filled} of ${kids.length}</b> <span class="muted">filled in</span></span><button class="pri" id="regSave" ${regCount()?'':'disabled'}>Save ${regCount() || ''} ${regCount()===1?'student':'students'}</button></div>`;
+  if (!kids.length) return `<div class="bar"><h2 class="grow">Class register</h2>${regPick(cl, cid, date)}</div><div class="empty">No active students in this class.</div>`;
+  const at = Math.max(0, kids.findIndex(k => k.id === REG.sid)), k = kids[at], id = esc(k.id), x = REG.rows[k.id] || {}, st = x.status || 'present', done = y => REG.rows[y.id]?.id || REG.dirty.has(y.id);
+  const next = [...kids.slice(at + 1), ...kids.slice(0, at)].find(y => !done(y)) || kids[at + 1], n = regCount(), filled = kids.filter(done).length;
+  return `<div class="bar regtop"><h2 class="grow">Class register</h2>${regPick(cl, cid, date)}</div>
+  ${isOffDay(date) ? `<div class="alert">This is a day off. You can still record lessons if there was class.</div>` : ''}
+  <div class="regw"><div class="rlist" role="group" aria-label="Students">${kids.map(y => { const z = REG.rows[y.id] || {}, s = z.status || 'present'; return `<button type="button" data-regsid="${esc(y.id)}" class="${y.id === k.id ? 'on' : ''}" ${y.id === k.id ? 'aria-current="true"' : ''}>${av(y.name, y.photo)}<span class="rn"><b>${esc(y.name.split(' ')[0])}<span> ${esc(y.name.split(' ').slice(1).join(' '))}</span></b>${s !== 'present' ? `<small>${DAY[s]}</small>` : `<span class="rd" title="${ACT.filter(([a]) => didAct(z, a)).length} of 5 parts filled in">${ACT.map(([a]) => `<i class="k-${a} ${didAct(z, a) ? 'd' : ''}"></i>`).join('')}</span>`}</span>${REG.dirty.has(y.id) || REG.noteDirty.has(y.id) ? '<em class="un" title="Not saved yet"></em>' : z.id ? `<em class="sv" title="Saved">${pic.ic('tick')}</em>` : ''}</button>`; }).join('')}</div>
+  <div class="card regc"><div class="regh">${av(k.name, k.photo)}<div class="rwho"><b>${esc(k.name)}${demoTag(k)}</b></div>
+    <div class="ratt" role="group" aria-label="Attendance">${[['present', 'Present', 'tick'], ['leave', 'Leave', 'hand'], ['absent', 'Absent', 'cross']].map(([v, t, i]) => `<button type="button" class="${v} ${st === v ? 'on' : ''}" aria-pressed="${st === v}" data-reg="${id}" data-k="status" data-v="${v}">${pic.ic(i)}${t}</button>`).join('')}</div></div>
+   ${st === 'present' ? `<div class="rparts"><p class="rhd" aria-hidden="true"><span>Weak</span><span>Excellent</span></p>${['sabqi', 'sabaq', 'manzil', 'tarjama', 'cal'].map(a => regPart(k.id, x, a)).join('')}</div>
+   <div class="rslips">${[['mistakes', 'Mistakes', 'mistake'], ['atkan', 'Stops (atkan)', 'atkan'], ['tajweed', 'Tajweed', 'tajweed']].map(([f, t, p]) => `<div class="pen-${p}"><span>${t}</span><div><button type="button" data-step="${id}" data-f="${f}" data-d="-1" aria-label="${t}: one less">−</button><input type="number" min="0" inputmode="numeric" placeholder="0" value="${esc(x[f] ?? '')}" data-regin="${id}" data-k="${f}" aria-label="${t}"><button type="button" data-step="${id}" data-f="${f}" data-d="1" aria-label="${t}: one more">+</button></div></div>`).join('')}</div>` : `<p class="raway">${st === 'leave' ? 'On leave. It does not count against the student.' : 'Absent. Nothing else to fill in.'}</p>`}
+   ${REG.notes[k.id] || REG.noteOpen === k.id ? `<label class="regnote">Note for parents <span class="muted">(students don't see it)</span><input type="text" id="regNote" maxlength="2000" placeholder="How was today?" value="${esc(REG.notes[k.id] || '')}" data-regnote="${id}"></label>` : `<button type="button" class="link rnote" data-regnoteopen="${id}">Add a note for parents</button>`}</div></div>
+  <div class="savebar"><span class="rprog"><b>${filled}<small> of ${kids.length}</small></b><span class="track"><i style="width:${filled / kids.length * 100}%"></i></span></span>${next ? `<button type="button" data-regsid="${esc(next.id)}">Next: ${esc(next.name.split(' ')[0])}</button>` : ''}<button class="pri" id="regSave" ${n ? '' : 'disabled'}>${regSaveText()}</button></div>`;
+}
+const regSaveText = () => regCount() ? `Save ${plural(regCount(), 'student')}` : 'Save';
+const regPick = (cl, cid, date) => `<select id="regClass" aria-label="Class">${cl.map(c => `<option value="${esc(c.id)}" ${c.id === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><input id="regDate" type="date" value="${esc(date)}" max="${today()}" aria-label="Date">`;
+/* one part of the lesson: what was heard, and four steps to tap for how well. A second tap on the same step clears it. */
+function regPart(sid, x, a){
+  const [, name, , key] = ACT.find(y => y[0] === a), g = gOf(x, a), id = esc(sid), cal = a === 'cal', short = t => (t || '').split(' · ')[0], v = !cal && short(plab(x, a)), sg = !cal && !v && PT.ready() && suggest(REG.prev?.[sid] || [], x.portions || {})[a];
+  const where = cal ? `<button type="button" class="pbtn ${x.writingDone === false ? 'set' : ''}" aria-pressed="${x.writingDone === false}" data-reg="${id}" data-k="writingDone" data-v="false">${x.writingDone === false ? 'Not done today' : 'Mark as not done'}</button>`
+    : PT.ready() ? `<button type="button" class="pbtn ${v ? 'set' : ''}" data-pick="${id}" data-sess="${a}">${v ? esc(v) : sg && PT.ok(sg) ? `Next: ${esc(short(PT.label(sg)))}` : 'Add ayat'}</button>` : '';
+  return `<div class="f k-${a}">${chip(a)}<div class="pn"><b>${name}</b>${where}${a === 'sabaq' ? `<span class="rmini"><select data-regin="${id}" data-k="sabaqPara" aria-label="Para"><option value="">Para</option>${Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}" ${+x.sabaqPara === i + 1 ? 'selected' : ''}>Para ${i + 1}</option>`).join('')}</select><label><input type="number" min="0" inputmode="numeric" placeholder="0" value="${esc(x.lines ?? '')}" data-regin="${id}" data-k="lines" aria-label="New lines">lines</label></span>` : ''}</div>
+   <span class="gw ${g === 1 ? 'weak' : ''}">${g ? GR[g] : cal && x.writingDone ? 'Written' : ''}</span>
+   <div class="steps ${g === 1 ? 'low' : ''}" role="group" aria-label="${name}: how well">${[1, 2, 3, 4].map(n => `<button type="button" class="${g >= n ? 'on' : ''}" aria-pressed="${g === n}" data-reg="${id}" data-k="${key}" data-v="${n}" title="${GR[n]}" aria-label="${GR[n]}"><i></i></button>`).join('')}</div>
+   ${a === 'sabaq' ? paraWarn(x.sabaqPara, x.portions?.sabaq, x.sabaq, `data-usepara="${id}"`) : ''}</div>`;
 }
 function regCount(){ return new Set([...REG.dirty, ...(REG.noteDirty || [])]).size; }
 async function saveRegister(){
@@ -942,7 +957,10 @@ const ACAD = [
   { k:'cal', name:'Noor-e-Qalam', ur:'نورِ قلم', mean:'Light of the pen', value:'beauty in work (ihsan)', for:'Calligraphy' },
   { k:'tajweed', name:'Zia-e-Tajweed', ur:'ضیائے تجوید', mean:'Radiance of tajweed', value:'giving each letter its due', for:'Tajweed' },
   { k:'crown', name:'Siraj-ul-Ilm', ur:'سراج العلم', mean:'Lamp of knowledge', value:'knowledge (ilm)', for:'All six together' }];
-const LEVELS = ['', 'Kiran', 'Chiragh', 'Aftab'], LVMEAN = ['', 'Ray', 'Lamp', 'Sun'], LVHOW = ['', 'An excellent week', 'An excellent month', 'Three excellent months in a row'];
+/* The fourth level, Kohinoor, is outside the counting: it is the principal's own rare award, in the same seven kinds.
+   The database lets only the principal give or change one (script 0014). */
+const LEVELS = ['', 'Kiran', 'Chiragh', 'Aftab', 'Kohinoor'], LVMEAN = ['', 'Ray', 'Lamp', 'Sun', 'Mountain of light'], LVHOW = ['', 'An excellent week', 'An excellent month', 'Three excellent months in a row', 'Chosen by the principal'], KOH = 4;
+const isKoh = a => acad(a)?.level === KOH;
 const acad = a => { const i = (a.title || '').lastIndexOf(', '), l = LEVELS.indexOf((a.title || '').slice(i + 2)), n = (a.title || '').slice(0, i), x = l > 0 && !a.para && ACAD.find(y => y.name === n || y.was?.includes(n)); return x ? { ...x, level: l } : null; };
 /* excellent for one part of a lesson. For tajweed: the sabaq was read with no tajweed mistake. */
 const topDay = (id, x, k) => { if (k !== 'tajweed') return didAct(x, k) && (gOf(x, k) ?? 4) >= 3.5; if (!didAct(x, 'sabaq')) return false; if (x.tajweed != null) return +x.tajweed === 0; const m = marksFor(id).filter(y => y.date === x.date); return m.length > 0 && !m.some(y => y.kind === 'tajweed'); };
@@ -956,17 +974,17 @@ function topSpan(id, r, k, from, to, least){
 }
 /* for one student and each award: the level they hold, the level they have reached, and how far the next one is */
 function acadState(id){
-  const r = D.lessons[id] || [], t0 = today(), has = k => Math.max(0, ...(D.awards[id] || []).map(acad).filter(a => a?.k === k).map(a => a.level));
+  const r = D.lessons[id] || [], t0 = today(), has = k => Math.max(0, ...(D.awards[id] || []).map(acad).filter(a => a?.k === k && a.level < KOH).map(a => a.level)), koh = k => (D.awards[id] || []).some(a => isKoh(a) && acad(a).k === k);
   const mon = ds => addDays(ds, -((parseD(ds).getDay() + 6) % 7)), mEnd = m => { const d = parseD(m + '-01'); return ymd(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }, mNext = m => addDays(mEnd(m), 1).slice(0, 7);
   const weeks = [], months = []; if (r.length) { for (let w = mon(r[0].date); w <= t0; w = addDays(w, 7)) weeks.push(w); for (let m = r[0].date.slice(0, 7); m <= t0.slice(0, 7); m = mNext(m)) months.push(m); }
   const out = ACAD.filter(a => a.k !== 'crown').map(a => {
     const W = weeks.map(w => topSpan(id, r, a.k, w, addDays(w, 6), 3)), M = months.map(m => topSpan(id, r, a.k, m + '-01', mEnd(m), 10)); let run = 0, best = 0; M.forEach((x, i) => { if (x.ok) best = Math.max(best, ++run); else if (i < M.length - 1) run = 0; });
     const held = has(a.k), reached = best >= 3 ? 3 : best ? 2 : W.some(x => x.ok) ? 1 : 0, next = Math.min(3, Math.max(held, reached) + 1), now = next === 1 ? W.at(-1) : next === 2 ? M.at(-1) : { n: Math.min(run, 2), need: 3 };
-    return { ...a, held, reached, next, n: now?.n || 0, need: now?.need || 1, part: held === 3 || reached > held ? 1 : Math.min(1, (now?.n || 0) / (now?.need || 1)) }; });
+    return { ...a, koh: koh(a.k), held, reached, next, n: now?.n || 0, need: now?.need || 1, part: held === 3 || reached > held ? 1 : Math.min(1, (now?.n || 0) / (now?.need || 1)) }; });
   const held = has('crown'), low = Math.min(...out.map(a => a.held)), next = Math.min(3, Math.max(held, low) + 1), n = out.filter(a => a.held >= next).length;
-  return [...out, { ...ACAD.at(-1), held, reached: low, next, n, need: 6, part: held === 3 || low > held ? 1 : n / 6 }];
+  return [...out, { ...ACAD.at(-1), koh: koh('crown'), held, reached: low, next, n, need: 6, part: held === 3 || low > held ? 1 : n / 6 }];
 }
-const acadSay = a => a.held === 3 ? 'Aftab, the highest level' : a.reached > a.held ? `${LEVELS[a.reached]} reached. ${isP() || isT() ? 'Ready to give' : 'Your teacher can give it now'}` : a.k === 'crown' ? `${a.n} of 6 awards at ${LEVELS[a.next]}` : a.next === 3 ? `${a.n} of 3 excellent months for Aftab` : `${a.n} of ${a.need} excellent lessons this ${a.next === 1 ? 'week' : 'month'} for ${LEVELS[a.next]}`;
+const acadSay = a => a.koh && a.held === 3 ? 'Aftab and Kohinoor, the two highest' : a.held === 3 ? 'Aftab, the highest level' : a.reached > a.held ? `${LEVELS[a.reached]} reached. ${isP() || isT() ? 'Ready to give' : 'Your teacher can give it now'}` : a.k === 'crown' ? `${a.n} of 6 awards at ${LEVELS[a.next]}` : a.next === 3 ? `${a.n} of 3 excellent months for Aftab` : `${a.n} of ${a.need} excellent lessons this ${a.next === 1 ? 'week' : 'month'} for ${LEVELS[a.next]}`;
 /* class days in a row. A holiday, a leave and a day without a register do not break the row; only an absent day does. */
 const STEPS = [7, 30, 100];
 function daysInRow(r){ let now = 0, best = 0; for (const x of r) { if (x.status === 'present') best = Math.max(best, ++now); else if (x.status === 'absent') now = 0; } return { now, best }; }
@@ -991,11 +1009,11 @@ function awardsView(s, r, aw, done, wall, first){
   ${aw.length ? `<div class="card newest"><button type="button" class="abd" data-a="shareAward" data-id="${id}" data-aid="${esc(aw[0].id)}" aria-label="See ${esc(aw[0].title)}">${awBadge(aw[0])}</button><div><small>Newest award · ${esc(nice(aw[0].awarded_on))}</small><h3>${esc(aw[0].title)}</h3>${aw[0].note ? `<p class="aq" dir="auto">${esc(aw[0].note)}</p>` : ''}${share.row(`data-id="${id}" data-aid="${esc(aw[0].id)}"`)}</div></div>` : ''}
   ${rowCard(r, first)}
   <h3 class="sec">The academy collection</h3><p class="muted secp">Six awards of light, one for each part of the lesson. Each grows from Kiran (a ray) to Chiragh (a lamp) to Aftab (the sun). All six together earn Siraj-ul-Ilm.</p>
-  <div class="coll">${st.map(a => `<button type="button" class="card k-${a.k}" data-a="acad" data-v="${a.k}" data-id="${id}">${emb.emblem(a.k, a.held || 1, !a.held)}<span class="cn"><i lang="ur" dir="rtl">${a.ur}</i><b>${a.name}</b><small>${a.for}</small></span><span class="track"><i style="width:${a.part * 100}%"></i></span><small class="cs">${acadSay(a)}</small></button>`).join('')}</div>
+  <div class="coll">${st.map(a => `<button type="button" class="card k-${a.k}" data-a="acad" data-v="${a.k}" data-id="${id}">${a.koh ? emb.emblem(a.k, KOH) : emb.emblem(a.k, a.held || 1, !a.held)}<span class="cn"><i lang="ur" dir="rtl">${a.ur}</i><b>${a.name}</b><small>${a.for}</small></span><span class="track"><i style="width:${a.part * 100}%"></i></span><small class="cs">${acadSay(a)}</small></button>`).join('')}</div>
   <h3 class="sec">Every award${aw.length ? ` <span class="muted">(${aw.length})</span>` : ''}</h3>
-  <div class="card wallaw">${aw.map(a => `<div><button type="button" class="abd" data-a="shareAward" data-id="${id}" data-aid="${esc(a.id)}">${awBadge(a)}<b>${esc(a.title)}</b><small>${esc(nice(a.awarded_on))}</small></button>${staff ? `<button class="link" data-a="editAward" data-id="${id}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div>`).join('')}${done < 30 ? `<div><span class="abd">${emb.para(done + 1, true)}<b>Para ${done + 1}</b><small>Next to finish</small></span></div>` : ''}</div>
+  <div class="card wallaw">${aw.map(a => `<div><button type="button" class="abd" data-a="shareAward" data-id="${id}" data-aid="${esc(a.id)}">${awBadge(a)}<b>${esc(a.title)}</b><small>${esc(nice(a.awarded_on))}</small></button>${staff ? `<button class="link" ${isKoh(a) && !isP() ? 'hidden' : ''} data-a="editAward" data-id="${id}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div>`).join('')}${done < 30 ? `<div><span class="abd">${emb.para(done + 1, true)}<b>Para ${done + 1}</b><small>Next to finish</small></span></div>` : ''}</div>
   <div class="card swall"><h3>${esc(cls(s.class_id)?.name || 'Class')} star wall</h3><p class="muted">New lines in the last 30 days. Everyone is cheering for each other.</p>
-   ${wall.length ? wall.slice().sort((a, b) => b.lines_30 - a.lines_30).map(w => `<div class="wallrow ${w.is_me || (!isS() && w.first_name === first) ? 'me' : ''}">${av(w.first_name)}<div><span class="wn">${esc(w.first_name)}${+w.awards_30 ? `<em>${pic.ic('star')}${plural(+w.awards_30, 'award')}</em>` : ''}</span><div class="track"><i style="width:${(+w.lines_30 || 0) / max * 100}%"></i></div></div><span class="wv">${esc(w.lines_30)}</span></div>`).join('') : '<p class="muted">Shows once the class has lessons logged.</p>'}</div>`;
+   ${wall.length ? wall.slice().sort((a, b) => b.lines_30 - a.lines_30).map(w => `<div class="wallrow ${w.is_me || (!isS() && w.first_name === first) ? 'me' : ''}">${av(w.first_name, w.is_me || (!isS() && w.first_name === first) ? s.photo : '')}<div><span class="wn">${esc(w.first_name)}${+w.awards_30 ? `<em>${pic.ic('star')}${plural(+w.awards_30, 'award')}</em>` : ''}</span><div class="track"><i style="width:${(+w.lines_30 || 0) / max * 100}%"></i></div></div><span class="wv">${esc(w.lines_30)}</span></div>`).join('') : '<p class="muted">Shows once the class has lessons logged.</p>'}</div>`;
 }
 /* one academy award: its three levels and how each is earned */
 function acadSheet(id, k){
@@ -1003,11 +1021,12 @@ function acadSheet(id, k){
   sheet(`<div class="full acn"><i lang="ur" dir="rtl">${a.ur}</i><h3>${a.name}</h3><p class="muted">${a.mean} · ${a.for}</p><p class="muted">It stands for ${a.value}.</p></div>
    <div class="full lvls">${[1, 2, 3].map(l => `<div class="${l <= a.held ? 'has' : ''}">${emb.emblem(k, l, l > a.held)}<b>${LEVELS[l]}</b><small>${l <= a.held ? 'Earned' : k === 'crown' ? `All six at ${LEVELS[l]}` : LVHOW[l]}</small></div>`).join('')}</div>
    <p class="full summary" style="margin:0"><b>${acadSay(a)}.</b> ${k === 'crown' ? 'This is the highest award, for a student who has all six awards of the collection.' : `A week or a month is excellent when ${k === 'tajweed' ? 'the sabaq was read without a tajweed mistake' : `the ${a.for.toLowerCase()} was excellent`} on 4 of every 5 class days. Leave and holidays do not count against the student.`} The teacher gives the award.</p>
+   <div class="full kohl">${emb.emblem(k, KOH, false)}<div><b>${a.name}, Kohinoor</b><p>${a.koh ? 'Earned, ma sha Allah. ' : ''}The rarest one. Only the principal gives it, to a student who shines in ${k === 'crown' ? 'everything' : a.for.toLowerCase()}.</p></div></div>
    ${won ? '<button type="button" class="full" id="acShare">Share this award</button>' : ''}${staff ? '<button type="button" class="full" id="acGive">Give this award</button>' : ''}`);
   if (won) $('#acShare').onclick = () => { dlg.close(); share.dialog(awShare(id, won.id)); };
   if (staff) $('#acGive').onclick = () => { dlg.close(); giveForm(id, k); };
 }
-const awRow = (id, a, staff) => `<div class="aw1"><button type="button" class="abd" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(a.id)}" aria-label="See ${esc(a.title)}">${awBadge(a)}</button><div><b>${esc(a.title)}</b><span class="muted">${esc(nice(a.awarded_on))}</span>${a.note ? `<p class="aq" dir="auto">${esc(a.note)}</p>` : ''}${share.row(`data-id="${esc(id)}" data-aid="${esc(a.id)}"`)}${staff ? `<button class="sm" data-a="editAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div></div>`;
+const awRow = (id, a, staff) => `<div class="aw1"><button type="button" class="abd" data-a="shareAward" data-id="${esc(id)}" data-aid="${esc(a.id)}" aria-label="See ${esc(a.title)}">${awBadge(a)}</button><div><b>${esc(a.title)}</b><span class="muted">${esc(nice(a.awarded_on))}</span>${a.note ? `<p class="aq" dir="auto">${esc(a.note)}</p>` : ''}${share.row(`data-id="${esc(id)}" data-aid="${esc(a.id)}"`)}${staff && (isP() || !isKoh(a)) ? `<button class="sm" data-a="editAward" data-id="${esc(id)}" data-aid="${esc(a.id)}">Edit</button>` : ''}</div></div>`;
 /* the badge being worked towards */
 function nextBadge(id, r, done){
   const g = done < 30 && hifzGoal(id, r, done + 1).para; if (done >= 30) return '';
@@ -1044,22 +1063,54 @@ function open(html, onSave, onDelete){
   $('#fcan').onclick = () => dlg.close();
   if (onDelete) $('#fdel').onclick = async () => { const b = $('#fdel'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to delete'; return; }
     try { await onDelete(); dlg.close(); await refresh(); } catch (err) { $('#ferr').textContent = err.message || String(err); } };
-  addEyes(f); dlg.showModal(); f.querySelector('input,select')?.focus();
+  addEyes(f); dlg.showModal(); f.querySelector('input[name],select')?.focus();
 }
 const clean = d => { for (const k in d) { if (typeof d[k] === 'string') d[k] = d[k].trim(); if (d[k] === '') d[k] = null; } return d; };
 async function refresh(){ await loadAll(); const m = route.match(/^s-(.+)$/); const sid = route === 'me' ? me.student_id : m && m[1]; if (sid) await loadStudent(sid); render(); }
 async function callLogin(body){ const { data, error } = await sb.functions.invoke('manage-login', { body }); if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch(e){} throw new Error(msg); } return data; }
 
+/* a square photo of the middle of the picture, small enough for a circle. Drawing it again also drops the place and time hidden in a photo. */
+async function squarePhoto(file){
+  let b; try { b = await createImageBitmap(file); } catch (e) { throw new Error("This photo can't be read. Please choose a JPG or PNG."); }
+  const n = Math.min(b.width, b.height), c = document.createElement('canvas'); c.width = c.height = 480; // a tall photo keeps more of its upper part, where the face is
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 480, 480); x.drawImage(b, (b.width - n) / 2, (b.height - n) * .25, n, n, 0, 0, 480, 480);
+  const out = await new Promise(r => c.toBlob(r, 'image/jpeg', .86)); if (!out) throw new Error('This photo could not be prepared. Please try another one.'); return out;
+}
+/* the picture part of the student and teacher forms: a photo, an avatar, or only the letters of the name */
+const PP = { file: null, val: null };
+function picPicker(x, groups){
+  if (!PHOTO.ready) return isP() ? '<p class="full muted" style="margin:0">To add a photo or an avatar, first run the script <b>0014</b> in Supabase, SQL Editor.</p>' : '';
+  return `<div class="full picp"><div class="pp1"><span id="ppNow">${av(x.name || '?', x.photo)}</span><div class="ppb"><label class="btn">${x.photo && !x.photo.startsWith('av:') ? 'Change photo' : 'Add a photo'}<input type="file" id="ppFile" accept="image/*"></label><button type="button" id="ppAv" aria-expanded="false">Choose an avatar</button><button type="button" id="ppNo" ${x.photo ? '' : 'hidden'}>Leave blank</button></div></div>
+   <div id="ppAll" hidden>${groups.map(([t, w]) => `<p class="ptitle">${t}</p><div class="avpick">${avs.keys(w).map(k => `<button type="button" data-av="${k}" aria-label="${avs.label(k)}" title="${avs.label(k)}" class="${x.photo === 'av:' + k ? 'sel' : ''}">${avs.draw(k)}</button>`).join('')}</div>`).join('')}</div></div>`;
+}
+function picWire(x){
+  PP.file = null; PP.val = x.photo || null; if (!$('#ppNow')) return; const nm = dlg.querySelector('[name=name]');
+  const show = () => { $('#ppNow').innerHTML = PP.file ? `<span class="av pic"><img src="${URL.createObjectURL(PP.file)}" alt=""></span>` : av(nm.value || '?', PP.val); $('#ppNo').hidden = !PP.file && !PP.val; dlg.querySelectorAll('[data-av]').forEach(b => b.classList.toggle('sel', !PP.file && PP.val === 'av:' + b.dataset.av)); };
+  $('#ppFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { PP.file = await squarePhoto(f); $('#ferr').textContent = ''; show(); } catch (err) { $('#ferr').textContent = err.message; } e.target.value = ''; };
+  $('#ppAv').onclick = e => { const a = $('#ppAll'); a.hidden = !a.hidden; e.target.setAttribute('aria-expanded', !a.hidden); };
+  $('#ppNo').onclick = () => { PP.file = null; PP.val = null; show(); };
+  $('#ppAll').onclick = e => { const b = e.target.closest('[data-av]'); if (b) { PP.file = null; PP.val = 'av:' + b.dataset.av; show(); } };
+  nm.addEventListener('input', () => { if (!PP.file && !PP.val) show(); });
+}
+/* after the person is saved: put the photo in the store and write down where it is. The old photo is removed last. */
+async function picSave(table, id, was){
+  if (!PHOTO.ready || (!PP.file && PP.val === (was || null))) return; let to = PP.val;
+  if (PP.file) { to = `${table}/${id}/${crypto.randomUUID()}.jpg`; await q(sb.storage.from('people').upload(to, PP.file, { contentType: 'image/jpeg' }), 'Uploading photo'); }
+  await q(sb.from(table).update({ photo: to }).eq('id', id), 'Saving picture'); PP.file = null; PP.val = to;
+  if (was && was !== to && !was.startsWith('av:')) await sb.storage.from('people').remove([was]);
+}
+const picDrop = p => p && !p.startsWith('av:') ? sb.storage.from('people').remove([p]) : null;
+
 function studentForm(id){
   const s = id ? stu(id) : { admission_on: today(), paras_done: 0, status: 'active' }, login = id && loginOfStudent(id);
-  open(`<h3>${id ? 'Edit student' : 'Add student'}</h3>${field('name',"Student's name",s.name)}${field('father_name',"Father's name",s.father_name)}
+  open(`<h3>${id ? 'Edit student' : 'Add student'}</h3>${picPicker(s, [['Girls', 'girl'], ['Boys', 'boy']])}${field('name',"Student's name",s.name)}${field('father_name',"Father's name",s.father_name)}
    ${field('age','Age',s.age,'number')}${field('date_of_birth','Date of birth',s.date_of_birth,'date')}
    ${select('class_id','Class',[['','No class yet'],...D.classes.map(c => [c.id,c.name])],s.class_id)}${field('guardian_phone','Guardian phone',s.guardian_phone,'tel')}
    ${field('admission_on','Admission date',s.admission_on,'date')}${field('paras_done','Paras memorised (0–30)',s.paras_done,'number')}
    ${select('status','Status',[['active','Active'],['graduated','Graduated'],['left','Left']],s.status)}${field('graduated_on','Graduated on',s.graduated_on,'date')}
    ${fees.studentField(id)}
    <label class="full">Notes<textarea name="notes">${esc(s.notes||'')}</textarea></label>
-   <fieldset><legend>Student sign-in</legend>${login ? `<p class="full" style="margin:0">Username: <b>${esc(login)}</b></p>${field('pin','New PIN (6 digits, leave empty to keep)','','pin')}` : `${field('username','Username (empty = made from name)',s.name ? s.name.toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.|\.$/g,'') : '')}${field('pin','PIN (6 digits)','','pin')}`}</fieldset>`,
+   <fieldset class="pair"><legend>Student sign-in</legend>${login ? `<p class="full" style="margin:0">Username: <b>${esc(login)}</b></p>${field('pin','New PIN','','pin')}<p class="full muted hint">6 to 8 digits. Leave it empty to keep the old PIN.</p>` : `${field('username','Username',s.name ? s.name.toLowerCase().replace(/[^a-z0-9]+/g,'.').replace(/^\.|\.$/g,'') : '')}${field('pin','PIN','','pin')}<p class="full muted hint">The username fills itself in from the name. The PIN is 6 to 8 digits.</p>`}</fieldset>`,
    async d => { clean(d); if (!d.name) return 'Name is needed.';
      const fee = d.monthly_fee; delete d.monthly_fee; if (fees.feeError(fee)) return fees.feeError(fee);
      let { username, pin } = d; delete d.username; delete d.pin;
@@ -1069,20 +1120,22 @@ function studentForm(id){
      let sid = id;
      if (id) await q(sb.from('students').update(d).eq('id', id), 'Saving student');
      else sid = (await q(sb.from('students').insert(d).select('id').single(), 'Saving student')).id;
-     try { await fees.saveStudent(sid, fee, !id); } catch (e) { if (id) throw e; } // a new student is already saved: don't add them twice
+     try { await picSave('students', sid, s.photo); } catch (e) { if (id) throw e; } // a new student is already saved: don't add them twice
+     try { await fees.saveStudent(sid, fee, !id); } catch (e) { if (id) throw e; }
      if (!login && username && pin) await callLogin({ action:'create', student_id:sid, username, pin });
      else if (login && pin) await callLogin({ action:'reset_pin', student_id:sid, pin });
      else if (!login && username && !pin && !id) toast('Student saved. Add a PIN later to make their login.');
      if (!id) location.hash = 's-' + sid; },
-   id ? async () => { if (login) await callLogin({ action:'delete', student_id:id }); await q(sb.from('students').delete().eq('id', id), 'Deleting'); location.hash = 'students'; } : null);
+   id ? async () => { if (login) await callLogin({ action:'delete', student_id:id }); await picDrop(s.photo); await q(sb.from('students').delete().eq('id', id), 'Deleting'); location.hash = 'students'; } : null);
+  picWire(s); fillUser();
 }
 function teacherForm(id){
   const t = id ? tch(id) : { active: true }, acc = id && D.profiles.find(p => p.role === 'teacher' && p.teacher_id === id), login = acc && (acc.username || acc.email);
-  open(`<h3>${id ? 'Edit teacher' : 'Add teacher'}</h3>${field('name','Name',t.name)}${select('subject','Teaches',[['Hifz','Hifz'],['Nazra','Nazra'],['Tajweed','Tajweed'],['Calligraphy','Calligraphy'],['Other','Other']],t.subject)}
+  open(`<h3>${id ? 'Edit teacher' : 'Add teacher'}</h3>${picPicker(t, [['Women', 'woman'], ['Men', 'man']])}${field('name','Name',t.name)}${select('subject','Teaches',[['Hifz','Hifz'],['Nazra','Nazra'],['Tajweed','Tajweed'],['Calligraphy','Calligraphy'],['Other','Other']],t.subject)}
    ${field('phone','Phone',t.phone,'tel')}${field('joined_on','Joined on',t.joined_on,'date')}${select('active','Status',[['true','Teaching now'],['false','Not active']],String(t.active))}
    <label class="full">Notes<textarea name="notes">${esc(t.notes||'')}</textarea></label>
-   <fieldset><legend>Teacher sign-in</legend>${login ? `<p class="full" style="margin:0">Signs in with: <b>${esc(login)}</b></p>${field('pin','New password (leave empty to keep)','','password')}`
-     : `<p class="full muted" style="margin:0">Choose a username and password and give them to the teacher. They sign in on the “Teacher / parent” tab. No email needed.</p>${field('username','Username',slug(t.name))}${field('pin','Password (6 or more characters)','','password')}`}</fieldset>`,
+   <fieldset class="pair"><legend>Teacher sign-in</legend>${login ? `<p class="full" style="margin:0">Signs in with: <b>${esc(login)}</b></p>${field('pin','New password (leave empty to keep)','','password')}`
+     : `<p class="full muted" style="margin:0">Give these to the teacher. They sign in on the “Teacher / parent” tab.</p>${field('username','Username',slug(t.name))}${field('pin','Password','','password')}<p class="full muted hint">The password needs 6 or more characters. No email is needed.</p>`}</fieldset>`,
    async d => { clean(d); if (!d.name) return 'Name is needed.'; d.active = d.active === 'true';
      let { username, pin } = d; delete d.username; delete d.pin;
      if (!login && pin && !username) username = slug(d.name);
@@ -1090,9 +1143,14 @@ function teacherForm(id){
      if (!login && pin && !/^[a-z0-9._-]{3,30}$/.test(username = username.toLowerCase())) return 'Username: 3 to 30 letters or numbers, no spaces.';
      let tid = id;
      if (id) await q(sb.from('teachers').update(d).eq('id', id), 'Saving'); else tid = (await q(sb.from('teachers').insert(d).select('id').single(), 'Saving')).id;
+     try { await picSave('teachers', tid, t.photo); } catch (e) { if (id) throw e; }
      if (!login && pin) { await callLogin({ action:'create', teacher_id:tid, username, pin }); toast(`Login ready: ${username}`); }
      else if (login && pin) { await callLogin({ action:'reset_pin', teacher_id:tid, pin }); await sb.from('password_requests').update({ done_at: new Date().toISOString() }).eq('profile_id', acc.id).is('done_at', null); toast('New password saved'); } },
-   id ? async () => { if (acc) await callLogin({ action:'delete', teacher_id:id }); await q(sb.from('teachers').delete().eq('id', id), 'Deleting'); } : null);
+   id ? async () => { if (acc) await callLogin({ action:'delete', teacher_id:id }); await picDrop(t.photo); await q(sb.from('teachers').delete().eq('id', id), 'Deleting'); } : null);
+  picWire(t); fillUser();
+}
+/* the username follows the name until someone types their own */
+function fillUser(){
   const un = dlg.querySelector('[name=username]'), nm = dlg.querySelector('[name=name]');
   if (un && nm) { un.oninput = () => un.dataset.typed = 1; nm.addEventListener('input', () => { if (!un.dataset.typed) un.value = slug(nm.value); }); }
 }
@@ -1180,7 +1238,7 @@ async function giveForm(sid, key){
    <p class="ptitle">Special awards</p>${SPECIAL.filter(x => !x[3]).map(([t, i, c]) => opt(t, emb.special(i, pic.tone(c)), t)).join('')}${opt('*', emb.special('well', pic.tone()), 'Name your own')}</div>
    <label class="full" id="awOwn" hidden>Name of the award<input name="title" maxlength="60"></label>
    ${notes ? `<label class="full">A line for ${first} (optional)<input name="note" maxlength="200" placeholder="You read so beautifully today"></label><p class="full muted" style="margin:0">Only ${first}, the parents and the academy's staff see this line. It is not on the shared picture.</p>` : isP() ? '<p class="full muted" style="margin:0">To add a personal line, run the script 0013 in Supabase first.</p>' : ''}
-   <button type="button" class="link full" id="awOther" style="justify-self:start">Finished para, full hifz, or an award with a photo</button>`,
+   <button type="button" class="link full" id="awOther" style="justify-self:start">Finished para, full hifz, or an award with a photo</button>${isP() ? '<button type="button" class="link full" id="awKoh" style="justify-self:start">Your rare Kohinoor awards</button>' : ''}`,
    async d => { clean(d); if (!d.pick) return 'Please choose an award.'; const ac = d.pick[0] === '@' && ACAD.find(a => a.k === d.pick.slice(1)), title = ac ? `${ac.name}, ${LEVELS[d.lv]}` : d.pick === '*' ? d.title : d.pick; if (!title) return 'Please write a name for the award.';
      if (ac && (D.awards[sid] || []).some(x => x.title === title)) return `${stu(sid).name.split(' ')[0]} already has ${title}. Please choose another level.`;
      const row = { student_id: sid, kind: 'other', title, awarded_on: today(), is_public: false }; if (d.note) row.note = d.note;
@@ -1192,8 +1250,35 @@ async function giveForm(sid, key){
     const l = +f.lv.value; f.querySelector(`[value="@${a.k}"]`).nextElementSibling.outerHTML = emb.emblem(a.k, l);
     $('#awSay').textContent = a.k === 'crown' ? `For a student with all six awards at ${LEVELS[l]}. ${first} has ${st.filter(x => x.k !== 'crown' && x.held >= l).length} of 6.` : `${LEVELS[l]} (${LVMEAN[l].toLowerCase()}): ${LVHOW[l].toLowerCase()} in ${a.for.toLowerCase()}. ${l <= a.held ? `${first} already has it.` : l <= a.reached ? `${first} has reached it.` : `${first} has not reached it yet, but you can still give it.`}`; };
   dlg.querySelector('.pickaw').onchange = show; if (key) show();
-  $('#awOther').onclick = () => { dlg.close(); awardForm(sid); };
+  $('#awOther').onclick = () => { dlg.close(); awardForm(sid); }; if ($('#awKoh')) $('#awKoh').onclick = () => { dlg.close(); kohForm(key, sid); };
 }
+/* ---------- the principal's awards ---------- */
+async function loadKoh(){ const { data, error } = await sb.from('awards').select('*').ilike('title', '%, Kohinoor').order('awarded_on', { ascending: false }).limit(300); D.koh = error ? [] : data; }
+const kohOf = (k, year) => (D.koh || []).filter(a => acad(a)?.k === k && stu(a.student_id) && (!year || a.awarded_on.slice(0, 4) === year));
+function vAwards(){
+  if (!D.koh) { loadKoh().then(() => { if (route === 'awards') render(); }); return '<p class="muted">Loading…</p>'; }
+  const all = D.koh.filter(a => isKoh(a) && stu(a.student_id)), who = a => stu(a.student_id);
+  return `<div class="bar"><h2 class="grow">The principal's awards</h2><button data-a="anyAward">Give another kind of award</button></div>
+  <section class="kohh"><div class="kohm">${emb.emblem('crown', KOH)}</div><div><h3>Kohinoor</h3><p>The same seven awards at their rarest, set with diamonds. Only you can give them. Teachers can't, and the app never suggests them.</p></div></section>
+  <div class="coll kohc">${ACAD.map(a => { const g = kohOf(a.k), l = g[0]; return `<button type="button" class="card k-${a.k}" data-a="koh" data-v="${a.k}">${emb.emblem(a.k, KOH)}<span class="cn"><i lang="ur" dir="rtl">${a.ur}</i><b>${a.name}</b><small>${a.for}</small></span><span class="last">${l ? `${av(who(l).name, who(l).photo)}<span>${esc(who(l).name.split(' ')[0])}<small>${esc(nice(l.awarded_on))}</small></span>` : '<small>Not given yet</small>'}</span></button>`; }).join('')}</div>
+  ${all.length ? `<h3 class="sec">Given so far <span class="muted">(${all.length})</span></h3><div class="list">${all.map(a => `<a class="item" href="#s-${esc(a.student_id)}">${av(who(a).name, who(a).photo)}<div class="main"><b>${esc(who(a).name)}</b><span>${esc(acad(a).name)}${a.note ? ` · ${esc(a.note)}` : ''}</span></div><div class="side">${esc(nice(a.awarded_on))}</div><span class="kohs">${emb.emblem(acad(a).k, KOH)}</span></a>`).join('')}</div>` : ''}`;
+}
+const kidOpts = () => D.students.filter(s => s.status !== 'left').sort(byName).map(s => [s.id, s.name + (cls(s.class_id) ? ` (${cls(s.class_id).name})` : '')]);
+async function kohForm(key, sid){
+  const notes = await awNotes(); if (!D.koh) await loadKoh(); const a = ACAD.find(x => x.k === key) || ACAD[0], y = today().slice(0, 4);
+  open(`<div class="full acn"><div class="kohm">${emb.emblem(a.k, KOH)}</div><i lang="ur" dir="rtl">${a.ur}</i><h3>${a.name}, Kohinoor</h3><p class="muted">${a.mean}. For a student who shines in ${a.k === 'crown' ? 'everything' : a.for.toLowerCase()}.</p></div>
+   <div class="full kpick" role="group" aria-label="Which award">${ACAD.map(x => `<button type="button" data-kk="${x.k}" class="${x.k === a.k ? 'sel' : ''}" aria-label="${x.name}" title="${x.name}: ${x.for}">${emb.emblem(x.k, KOH)}</button>`).join('')}</div>
+   ${select('sid', 'Student', [['', 'Choose a student'], ...kidOpts()], sid, 'full')}
+   ${notes ? '<label class="full">Why you chose them (optional)<input name="note" maxlength="200" placeholder="A whole year of beautiful recitation"></label>' : ''}
+   <p class="full muted" id="kohSay" style="margin:0"></p>${ann.designs() ? '<label class="chk full"><input type="checkbox" name="tell">Then write a decorated notice to congratulate them</label>' : ''}`,
+   async d => { clean(d); if (!d.sid) return 'Please choose a student.'; const s = stu(d.sid), row = { student_id: d.sid, kind: 'other', title: `${a.name}, Kohinoor`, awarded_on: today(), is_public: false }; if (d.note) row.note = d.note;
+     await q(sb.from('awards').insert(row), 'Saving'); D.koh = null; delete D.awards[d.sid]; delete D.lessons[d.sid]; toast(`${a.name}, Kohinoor given to ${s.name.split(' ')[0]}`);
+     if (d.tell) setTimeout(() => ann.compose('congrats', { names: s.name, title: `${a.name}, Kohinoor` }), 60); });
+  $('#fsave').textContent = 'Give award'; document.activeElement?.blur();
+  const f = dlg.querySelector('form'), say = () => { const g = kohOf(a.k, y).map(x => stu(x.student_id).name.split(' ')[0]); $('#kohSay').textContent = g.length ? `Already given this year to ${g.join(', ')}. The fewer there are, the more each one means.` : 'Nobody has it this year.'; }; say();
+  f.querySelector('.kpick').onclick = e => { const b = e.target.closest('[data-kk]'); if (b && b.dataset.kk !== a.k) { const was = f.sid.value; dlg.close(); kohForm(b.dataset.kk, was); } };
+}
+function anyAward(){ open(`<h3>Give an award</h3>${select('sid', 'To which student', [['', 'Choose a student'], ...kidOpts()], '', 'full')}`, async d => { if (!d.sid) return 'Please choose a student.'; if (!D.lessons[d.sid]) await loadStudent(d.sid); setTimeout(() => giveForm(d.sid), 60); }); $('#fsave').textContent = 'Next'; }
 async function awardForm(sid, aid){
   const notes = await awNotes();
   const a = aid ? (D.awards[sid] || []).find(x => x.id === aid) : { kind:'para', awarded_on: today(), is_public: false };
@@ -1216,7 +1301,7 @@ async function awardForm(sid, aid){
 
 /* ---------- routing and render ---------- */
 function navHtml(){
-  const items = isS() ? [['me','My progress'], ...(quranOn() ? [['q-' + me.student_id,'Quran','quran']] : [])] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['fees','Fees'],['announcements','Announcements'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['feedback','Feedback'],['people','Accounts']] : [['overview','Home'],['register','Register'],['students','Students'],['feedback','Messages']];
+  const items = isS() ? [['me','My progress'], ...(quranOn() ? [['q-' + me.student_id,'Quran','quran']] : [])] : isPa() ? [['kids','My children']] : isP() ? [['overview','Overview'],['register','Register'],['students','Students'],['fees','Fees'],['awards','Awards'],['announcements','Announcements'],['classes','Classes'],['teachers','Teachers'],['calendar','Calendar'],['feedback','Feedback'],['people','Accounts']] : [['overview','Home'],['register','Register'],['students','Students'],['feedback','Messages']];
   const cur = isS() ? (route.startsWith('w-') ? 'me' : route) : /^[sqw]-/.test(route) ? (isPa() ? 'kids' : 'students') : route, many = items.length > 5;
   const news = h => h==='people'&&(D.profiles.some(p=>p.role==='pending')||(D.pwreq||[]).length)||h==='feedback'&&isP()&&D.feedback.some(f=>!f.read_at)||h==='fees'&&fees.waiting(), dot = '<i class="dot" role="img" aria-label="Something new"></i>';
   return items.map(([h,t,i], n) => `<a href="#${esc(h)}" class="${cur===h?'on':''}${many && n > 3 ? ' x' : ''}"${cur===h?' aria-current="page"':''}>${ic(i || (h === 'me' || h === 'kids' ? 'overview' : h))}<span>${t}</span>${news(h) ? dot : ''}</a>`).join('')
@@ -1230,8 +1315,9 @@ function render(){
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
   $('#nav').innerHTML = navHtml(); $('#nav').className = $('#nav').querySelectorAll('a').length < 2 ? 'one' : '';
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
-  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h.startsWith('w-') ? words.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'fees' ? fees.view() : h === 'announcements' ? ann.view() : vOverview();
+  $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h.startsWith('w-') ? words.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'awards' ? vAwards() : h === 'fees' ? fees.view() : h === 'announcements' ? ann.view() : vOverview();
   if (h.startsWith('q-')) mz.mount();
+  const rl = $('.rlist'), ro = rl?.querySelector('.on'); if (ro && rl.scrollWidth > rl.clientWidth) rl.scrollLeft = ro.offsetLeft - (rl.clientWidth - ro.offsetWidth) / 2; // on a phone the students are a row that moves sideways
 
   if (fid === 'q') { const qq = $('#q'); qq.focus(); try { qq.setSelectionRange(pos, pos); } catch(e){} }
 }
@@ -1248,10 +1334,14 @@ $('#main').addEventListener('click', async e => {
   const wa = e.target.closest('[data-wa]'); if (wa) { words.click(wa); return; }
   const sg = e.target.closest('[data-seg]'); if (sg) { setUi(sg.dataset.seg, sg.dataset.v); render(); return; }
   const sd = e.target.closest('[data-sumday]'); if (sd) { setUi('sumDay', sd.dataset.sumday); render(); return; }
+  const rs = e.target.closest('[data-regsid]'); if (rs) { REG.sid = rs.dataset.regsid; const bar = rs.closest('.savebar'); render(); if (bar) scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const ro = e.target.closest('[data-regnoteopen]'); if (ro) { REG.noteOpen = ro.dataset.regnoteopen; render(); $('#regNote').focus(); return; }
   const pk = e.target.closest('[data-pick]'); if (pk) { portionDialog(pk.dataset.pick, pk.dataset.sess); return; }
   const rc = e.target.closest('[data-reg]'); if (rc) { const sid = rc.dataset.reg, k = rc.dataset.k; let v = rc.dataset.v;
     v = k === 'status' ? v : k === 'writingDone' ? v === 'true' : +v; const row = REG.rows[sid] = REG.rows[sid] || { status: 'present' };
-    row[k] = row[k] === v && k !== 'status' ? null : v; REG.dirty.add(sid); render(); return; }
+    row[k] = row[k] === v && k !== 'status' ? null : v;
+    if (k === 'writingGrade') row.writingDone = row[k] == null ? null : true; if (k === 'writingDone' && v === false) row.writingGrade = null; // a grade means it was written
+    REG.dirty.add(sid); render(); return; }
   const stp = e.target.closest('[data-step]'); if (stp) { const row = REG.rows[stp.dataset.step]; const f = stp.dataset.f || 'mistakes'; row[f] = Math.max(0, (+row[f] || 0) + +stp.dataset.d); REG.dirty.add(stp.dataset.step); render(); return; }
   const up = e.target.closest('[data-usepara]'); if (up) { REG.rows[up.dataset.usepara].sabaqPara = +up.dataset.v; REG.dirty.add(up.dataset.usepara); render(); return; }
   if (e.target.closest('#regSave')) { saveRegister(); return; }
@@ -1276,13 +1366,14 @@ $('#main').addEventListener('click', async e => {
   if (b.dataset.a === 'pwDone' && P) { await q(sb.from('password_requests').update({ done_at: new Date().toISOString() }).eq('id', id), 'Saving'); await refresh(); return; }
   if (b.dataset.a === 'delHoliday') { await q(sb.from('holidays').delete().eq('holiday_date', b.dataset.date), 'Removing'); await refresh(); return; }
   ({ addStudent: P && (() => studentForm()), editStudent: P && (() => studentForm(id)), addTeacher: P && (() => teacherForm()), pwReset: P && (() => pwResetForm(id)), editTeacher: P && (() => teacherForm(id)),
-     addClass: P && (() => classForm()), editClass: P && (() => classForm(id)), editPerson: P && (() => personForm(id)),
+     koh: P && (() => kohForm(b.dataset.v)), anyAward: P && (() => anyAward()), addClass: P && (() => classForm()), editClass: P && (() => classForm(id)), editPerson: P && (() => personForm(id)),
      addRecord: T && (() => recordForm(id)), editRecord: T && (() => recordForm(id, b.dataset.date)), paras: T && (() => parasForm(id)),
      giveAward: T && (() => giveForm(id, b.dataset.v)), editAward: T && (() => awardForm(id, b.dataset.aid)), addHoliday: P && (() => holidayForm()), note: T && (() => noteForm(id)), feedback: (isPa() || isT()) && (() => feedbackForm()) })[b.dataset.a]?.();
 });
 $('#main').addEventListener('input', e => { if (e.target.id === 'q') { setUi('q', e.target.value); render(); }
-  const rn = e.target.dataset.regnote; if (rn) { REG.notes[rn] = e.target.value; REG.noteDirty.add(rn); const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; return; }
-  const ri = e.target.dataset.regin; if (ri) { REG.rows[ri][e.target.dataset.k] = num(e.target.value); if (e.target.dataset.k === 'lines') REG.rows[ri].autoLines = false; const fresh = !REG.dirty.has(ri); REG.dirty.add(ri); if (fresh) { const c = e.target.closest('.regc'); c.classList.add('dirty'); c.classList.remove('saved'); const sv = $('#regSave'); sv.disabled = false; sv.textContent = `Save ${regCount()} ${regCount()===1?'student':'students'}`; } } });
+  const touched = () => { const sv = $('#regSave'); sv.disabled = false; sv.textContent = regSaveText(); };
+  const rn = e.target.dataset.regnote; if (rn) { REG.notes[rn] = e.target.value; REG.noteDirty.add(rn); touched(); return; }
+  const ri = e.target.dataset.regin; if (ri) { REG.rows[ri][e.target.dataset.k] = num(e.target.value); if (e.target.dataset.k === 'lines') REG.rows[ri].autoLines = false; REG.dirty.add(ri); touched(); } });
 $('#main').addEventListener('change', async e => {
   if (fees.change(e.target)) return;
   if (e.target.id === 'fc') { setUi('c', e.target.value); render(); return; }
@@ -1297,8 +1388,8 @@ $('#main').addEventListener('change', async e => {
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
 share = window.makeShare({ $, esc, toast, dlg, longDay, pic });
-fees = window.makeFees({ pic, sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh, nice, av });
-ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome: () => route === home() || route === 'announcements', render: () => render(), refresh });
+fees = window.makeFees({ pic, sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh, nice, av, share, plural });
+ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome: () => route === home() || route === 'announcements', render: () => render(), refresh, me: () => me, av, NT: window.makeNotices({ esc, emb, medal: t => { const a = { title: t, kind: 'other' }; return acad(a) || spec(a).length ? awArt(a) : emb.emblem('crown', 3); } }) });
 mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(), userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,
   afterSave: async sids => {

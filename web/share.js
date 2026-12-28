@@ -76,5 +76,5 @@ async function dialog(a){
   if ($('#shCopy')) $('#shCopy').onclick = async () => { try { await navigator.clipboard.writeText(a.link); toast('Link copied'); } catch (e) { toast(a.link); } };
   dlg.showModal(); dlg.scrollTop = 0;
 }
-return { row, send, dialog, ready };
+return { row, send, dialog, ready, icon };
 };

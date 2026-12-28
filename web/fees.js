@@ -1,8 +1,8 @@
 /* Fees: families send a screenshot of the fee they paid, the principal confirms it.
    Who can read what is enforced by the database (0006_fees.sql), not here. */
-window.makeFees = ({ pic, sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me, isP, isS, isPa, ymd, today, render, refresh, nice }) => {
+window.makeFees = ({ pic, sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me, isP, isS, isPa, ymd, today, render, refresh, nice, av, share, plural }) => {
   const BUCKET = 'fee-proofs';
-  const F = { ready: false, plans: [], pays: [], waiting: [], late: [], month: '' };
+  const F = { ready: false, plans: [], pays: [], waiting: [], late: [], month: '', inc: [], rem: null };
   const family = () => isS() || isPa();
   const thisMonth = () => today().slice(0, 7) + '-01';
   const addM = (m, n) => { const [y, k] = m.split('-').map(Number); return ymd(new Date(y, k - 1 + n, 1)); };
@@ -23,14 +23,24 @@ window.makeFees = ({ pic, sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag,
         sb.from('fee_payments').select('id,student_id,fee_month').eq('status', 'waiting').order('fee_month'),
       ]);
       if (a.error || b.error || c.error) return;
+      // reminders need script 0014; without it the page works and offers WhatsApp only
+      const [rem, inc] = await Promise.all([sb.from('fee_reminders').select('*').eq('fee_month', m), income()]);
+      F.rem = rem.error ? null : Object.fromEntries(rem.data.map(x => [x.student_id, x.sent_at])); F.inc = inc;
       F.plans = a.data; F.pays = b.data; F.waiting = c.data; F.ready = true;
     } else if (family()) {
-      const [{ data, error }, r] = await Promise.all([sb.from('fee_payments').select('*').order('sent_at', { ascending: false }).limit(200), sb.rpc('my_fee_reminders')]);
+      const [{ data, error }, r] = await Promise.all([sb.from('fee_payments').select('*').order('sent_at', { ascending: false }).limit(200), sb.rpc('my_fee_notices')]);
       if (error) return;
-      F.pays = data; F.late = r.data || []; F.ready = true;
+      const late = r.error ? await sb.rpc('my_fee_reminders') : r; // before script 0014: only the late ones
+      F.pays = data; F.late = late.data || []; F.ready = true;
     }
   }
-  function reset(){ F.ready = false; F.plans = []; F.pays = []; F.waiting = []; F.late = []; F.month = ''; }
+  // every confirmed payment, for the months and years of income. The database gives at most 1000 rows at a time.
+  async function income(){
+    const out = [];
+    for (let i = 0; i < 30; i++) { const { data, error } = await sb.from('fee_payments').select('id,student_id,fee_month,amount').eq('status', 'confirmed').order('id').range(i * 1000, i * 1000 + 999); if (error) return out; out.push(...data); if (data.length < 1000) break; }
+    return out;
+  }
+  function reset(){ F.inc = []; F.rem = null; F.ready = false; F.plans = []; F.pays = []; F.waiting = []; F.late = []; F.month = ''; }
 
   /* ---------- what is due, and is it late ---------- */
   const usual = m => F.plans.find(p => !p.student_id && p.from_month <= m);
@@ -67,33 +77,79 @@ window.makeFees = ({ pic, sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag,
   const pill = k => `<span class="pill fee-${k}">${LABEL[k]}</span>`;
 
   /* ---------- principal: Fees tab ---------- */
+  const group = k => k.startsWith('waiting') ? 'waiting' : k.startsWith('paid') || k === 'free' ? 'paid' : k === 'none' ? 'none' : 'unpaid';
+  const counts = (s, m) => s.status === 'active' && (!s.admission_on || s.admission_on < addM(m, 1));
+  const rowsOf = m => D.students.filter(s => counts(s, m) || F.pays.some(p => p.student_id === s.id)).sort((a, b) => a.name.localeCompare(b.name)).map(s => ({ s, ...statusOf(s.id, m) }));
+  const first = s => (s.name || '').split(' ')[0];
+  const hasLogin = sid => D.profiles.some(p => p.student_id === sid && p.role === 'student') || D.links.some(l => l.student_id === sid);
+  // Pakistani mobile numbers are written 03..; WhatsApp needs the country code
+  const waNo = t => { const d = String(t || '').replace(/[^\d+]/g, ''); return /^\+\d{8,15}$/.test(d) ? d.slice(1) : /^00\d{8,15}$/.test(d) ? d.slice(2) : /^03\d{9}$/.test(d) ? '92' + d.slice(1) : /^923\d{9}$/.test(d) ? d : ''; };
+  const waLink = (s, m) => { const n = waNo(s.guardian_phone); return n && `https://wa.me/${n}?text=${encodeURIComponent(`Assalamu alaikum. A kind reminder that ${first(s)}'s fee for ${mName(m)} has not reached us yet. Please pay when you can and send the screenshot in the academy's app: ${location.origin} JazakAllah khair.`)}`; };
+  const remToday = sid => F.rem?.[sid] && localDay(F.rem[sid]) === today();
+  const canRemind = sid => F.rem && hasLogin(sid) && !remToday(sid);
+  const lowNice = d => nice(d).replace(/^(Today|Yesterday)$/, x => x.toLowerCase());
+  const agoDays = d => Math.round((new Date(today() + 'T12:00') - new Date(d + 'T12:00')) / 864e5);
+
   function view(){
     const m = F.month || thisMonth();
     if (!F.ready) return `<div class="bar"><h2 class="grow">Fees</h2></div><div class="empty"><h3>Fees could not be loaded</h3><p>If this is the first time, run the script <b>0006_fees.sql</b> in Supabase, SQL Editor. Then refresh this page.</p></div>`;
-    const plan = usual(m), due = dueDate(m), end = addM(m, 1);
-    const all = D.students.filter(s => (s.status === 'active' && (!s.admission_on || s.admission_on < end)) || F.pays.some(p => p.student_id === s.id))
-      .sort((a, b) => a.name.localeCompare(b.name)).map(s => ({ s, ...statusOf(s.id, m) }));
-    const real = all.filter(x => !x.s.is_demo), sum = f => real.reduce((a, x) => a + f(x), 0);
-    const noFee = real.filter(x => x.fee == null).length;
-    const group = k => k.startsWith('waiting') ? 'waiting' : k.startsWith('paid') ? 'paid' : k;
-    const fc = ui().feeC && cls(ui().feeC) ? ui().feeC : '', fk = ui().feeK || '';
-    const rows = all.filter(x => (!fc || x.s.class_id === fc) && (!fk || (fk === 'waslate' ? ['late', 'paidlate', 'waitinglate'].includes(x.k) : group(x.k) === fk)));
+    const plan = usual(m), due = dueDate(m), all = rowsOf(m), real = all.filter(x => !x.s.is_demo), sum = f => real.reduce((a, x) => a + f(x), 0);
+    const noFee = real.filter(x => x.fee == null).length, got = sum(x => x.got), left = sum(x => x.left), of = got + left, n = k => all.filter(x => group(x.k) === k).length;
     const other = {}; for (const w of F.waiting) if (w.fee_month !== m) other[w.fee_month] = (other[w.fee_month] || 0) + 1;
     const months = monthOpts(24, 3); if (!months.some(o => o[0] === m)) months.push([m, mName(m)]);
-    return `<div class="bar"><h2 class="grow">Fees</h2><button class="pri" data-fee="list">Set students' fees</button></div>
-    <p class="lead">Only you see this page. Teachers and other families can't open it.</p>
-    ${!plan && later(null, m) ? `<div class="alert"><b>Fees start from ${esc(mName(later(null, m).from_month))}.</b> <button class="link" data-fee="month" data-fm="${esc(later(null, m).from_month)}">Open that month</button></div>` : noFee || !plan ? `<div class="alert"><b>${noFee ? `${noFee} student${noFee > 1 ? 's have' : ' has'} no monthly fee yet.` : 'The last day to pay is not chosen yet.'}</b> Press “Set students' fees” to type each student's fee${plan ? '' : ' and choose the last day to pay'}.</div>` : ''}
-    ${Object.keys(other).length ? `<div class="alert"><b>Also waiting for you:</b> ${Object.entries(other).map(([k, n]) => `<button class="link" data-fee="month" data-fm="${esc(k)}">${esc(mName(k))} (${n})</button>`).join(' · ')}</div>` : ''}
-    <div class="bar feebar"><select id="feeMonth" aria-label="Month">${months.map(([v, t]) => `<option value="${v}" ${v === m ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
-     <select id="feeC" aria-label="Class"><option value="">All classes</option>${D.classes.map(c => `<option value="${esc(c.id)}" ${fc === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-     <select id="feeK" aria-label="Status">${[['', 'Everyone'], ['waiting', 'Waiting for you'], ['late', 'Late, not paid'], ['waslate', 'Late, including paid late'], ['unpaid', 'Not paid yet'], ['paid', 'Confirmed'], ['none', 'Fee not set']].map(([v, t]) => `<option value="${v}" ${fk === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-    <div class="stats"><div class="stat"><b>${money(sum(x => x.got))}</b><span>Received</span></div><div class="stat"><b>${money(sum(x => x.left))}</b><span>Still to come</span></div>
-     <div class="stat"><b>${real.filter(x => group(x.k) === 'waiting').length}</b><span>Waiting for you</span></div><div class="stat"><b>${real.filter(x => x.k === 'late').length}</b><span>Late</span></div></div>
-    <p class="muted">${plan ? `Last day to pay: ${esc(nice(due))}.` : ''}${all.length > real.length ? ' Demo students are not counted in the totals.' : ''}</p>
-    ${rows.length ? `<table class="stack"><thead><tr><th>Student</th><th>Fee</th><th>Received</th><th>Status</th><th>Sent</th><th></th></tr></thead><tbody>${rows.map(x => `<tr><td data-l="Student"><b>${esc(x.s.name)}</b>${demoTag(x.s)}<br><span class="muted">${esc(cls(x.s.class_id)?.name || 'No class')}</span></td>
-      <td data-l="Fee">${x.fee == null ? '–' : money(x.fee)}</td><td data-l="Received">${money(x.got)}</td><td data-l="Status">${pill(x.k)}</td>
-      <td data-l="Sent">${x.ps.map(p => `<button class="sm ${p.status === 'waiting' ? 'pri' : ''}" data-fee="review" data-id="${esc(p.id)}">${p.status === 'waiting' ? 'Check' : p.status === 'rejected' ? 'Rejected' : p.image_path ? 'View' : 'Cash'} ${money(p.amount)}</button>`).join(' ') || '–'}</td>
-      <td><button class="sm" data-fee="cash" data-id="${esc(x.s.id)}">Record payment</button> <button class="sm" data-fee="one" data-id="${esc(x.s.id)}">${x.fee == null ? 'Set fee' : 'Change fee'}</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No students match.</div>'}`;
+    const starts = !plan && later(null, m)?.from_month, tabs = [['unpaid', 'Not paid'], ['waiting', 'To check'], ['paid', 'Paid']], tab = tabs.some(t => t[0] === ui().feeK) ? ui().feeK : 'unpaid';
+    return `<div class="bar feetop"><h2 class="grow">Fees</h2><div class="fnav"><button data-fee="month" data-fm="${addM(m, -1)}" aria-label="Month before">‹</button><select id="feeMonth" aria-label="Month">${months.map(([v, t]) => `<option value="${v}" ${v === m ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button data-fee="month" data-fm="${addM(m, 1)}" aria-label="Next month" ${m >= addM(thisMonth(), 3) ? 'disabled' : ''}>›</button></div><button class="pri" data-fee="list">Set fees</button></div>
+    ${starts ? `<div class="alert"><b class="grow">Fees start from ${esc(mName(starts))}.</b><button class="sm" data-fee="month" data-fm="${esc(starts)}">Open that month</button></div>` : noFee || !plan ? `<div class="alert"><b class="grow">${noFee ? `${plural(noFee, 'student')} ${noFee > 1 ? 'have' : 'has'} no fee yet` : 'Choose the last day to pay'}</b><button class="sm" data-fee="list">Set fees</button></div>` : ''}
+    ${Object.entries(other).map(([k, c]) => `<div class="alert"><b class="grow">${plural(c, 'payment')} to check for ${esc(mName(k))}</b><button class="sm" data-fee="month" data-fm="${esc(k)}">Open</button></div>`).join('')}
+    <div class="card fsum"><div class="fbig"><div><small>Collected</small><b>${money(got)}</b></div><div class="fleft"><small>Left</small><b>${money(left)}</b></div></div>
+     <div class="fbar" role="img" aria-label="${of ? Math.round(got / of * 100) : 0} percent collected"><i style="width:${of ? got / of * 100 : 0}%"></i></div>
+     <p class="muted">${of ? `${Math.round(got / of * 100)}% of ${money(of)}` : 'No fees for this month'}${due ? ` · Last day to pay: ${esc(nice(due))}` : ''}</p></div>
+    <div class="fcols"><div class="card fwhoc"><div class="fhd"><div class="seg" role="group" aria-label="Which students">${tabs.map(([k, t]) => `<button type="button" class="${tab === k ? 'on' : ''}" data-fee="tab" data-v="${k}">${t} <span>${n(k)}</span></button>`).join('')}</div>
+      ${D.classes.length > 1 ? `<select id="feeC" aria-label="Class"><option value="">All classes</option>${D.classes.map(c => `<option value="${esc(c.id)}" ${ui().feeC === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}</div>${people(all, tab, m)}</div>${incomeCard(m)}</div>`;
+  }
+  const inClass = (all, tab) => { const fc = ui().feeC && cls(ui().feeC) ? ui().feeC : ''; return all.filter(x => group(x.k) === tab && (!fc || x.s.class_id === fc)); };
+  function people(all, tab, m){
+    const rows = inClass(all, tab), due = dueDate(m), can = tab === 'unpaid' ? rows.filter(x => canRemind(x.s.id)).length : 0;
+    if (!rows.length) return `<div class="fnone">${pic.ic('tick')}<b>${{ unpaid: 'Nobody is waiting to pay', waiting: 'Nothing to check', paid: 'No payments yet' }[tab]}</b></div>`;
+    return `${tab === 'unpaid' && !F.rem ? '<p class="muted">To send reminders in the app, first run the script <b>0014</b> in Supabase, SQL Editor.</p>' : ''}
+     <div class="frows">${rows.map(x => { const id = esc(x.s.id), w = tab === 'unpaid' && waLink(x.s, m), d = due ? agoDays(due) : 0, r = F.rem?.[x.s.id], p = x.ps.find(y => y.status === 'waiting');
+      const say = tab === 'unpaid' ? `${money(x.left)} left${d > 0 ? `<u> · </u><em>${plural(d, 'day')} late</em>` : ''}${r && !remToday(x.s.id) ? `<br>Reminded ${esc(lowNice(localDay(r)))}` : ''}` : tab === 'waiting' ? `${money(p?.amount)} sent ${esc(lowNice(localDay(p.sent_at)))}` : x.k === 'free' ? 'Free place' : `${money(x.got)}${x.k === 'paidlate' ? ' · paid late' : ''}`;
+      return `<div class="frow"><button type="button" class="fwho" data-fee="kid" data-id="${id}" aria-label="Open ${esc(x.s.name)}">${av(x.s.name, x.s.photo)}<span><b>${esc(x.s.name)}${demoTag(x.s)}</b><small>${say}</small></span></button>
+       ${tab === 'waiting' ? `<button class="sm pri" data-fee="review" data-id="${esc(p.id)}">Check</button>` : tab === 'unpaid' ? `${w ? `<a class="wab" href="${esc(w)}" target="_blank" rel="noopener" aria-label="Remind ${esc(x.s.name)}'s family on WhatsApp" title="Remind on WhatsApp">${share.icon('whatsapp')}</a>` : ''}${remToday(x.s.id) ? `<span class="fdone">${pic.ic('tick')}Reminded</span>` : canRemind(x.s.id) ? `<button class="sm" data-fee="remind" data-id="${id}">${BELL}Remind</button>` : F.rem ? '<span class="fdone">No login yet</span>' : ''}` : pic.ic('tick', 'fok')}</div>`; }).join('')}</div>
+     ${can > 1 ? `<button class="fall" data-fee="remindAll">${BELL}Remind all ${can}</button>` : ''}`;
+  }
+  const BELL = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 16.500V11a5.500 5.500 0 0 1 11 0v5.500l1.500 1.500H5zM10 20.500q2 1.500 4 0"/></svg>';
+
+  /* income: what was collected for each month or year, and what to expect. Used to plan the budget. */
+  function incomeCard(m){
+    const yearly = ui().feeInc === 'year', demo = new Set(D.students.filter(s => s.is_demo).map(s => s.id)), by = {}, now = thisMonth();
+    for (const p of F.inc) if (!demo.has(p.student_id)) { by[p.fee_month] = (by[p.fee_month] || 0) + +p.amount; const y = p.fee_month.slice(0, 4); by[y] = (by[y] || 0) + +p.amount; }
+    const start = F.plans.filter(p => !p.student_id).at(-1)?.from_month || now, dueIn = k => k < start ? 0 : D.students.filter(s => !s.is_demo && counts(s, k)).reduce((a, s) => a + (+feeOf(s.id, k) || 0), 0);
+    const full = dueIn(addM(now, 1)) || dueIn(start > now ? start : now), Y = now.slice(0, 4), done = Array.from({ length: 12 }, (_, i) => addM(now, -1 - i)).filter(k => by[k] > 0), mean = done.length ? done.reduce((a, k) => a + by[k], 0) / done.length : 0;
+    const past = done.filter(k => dueIn(k)).slice(0, 3), rate = past.length ? Math.min(1, past.reduce((a, k) => a + by[k], 0) / past.reduce((a, k) => a + dueIn(k), 0)) : null;
+    const bars = yearly ? Array.from({ length: 5 }, (_, i) => String(Y - 4 + i)).map(k => ({ k, v: by[k] || 0, l: k, t: k })) : Array.from({ length: 12 }, (_, i) => addM(now, i - 11)).map(k => ({ k, v: by[k] || 0, due: dueIn(k), l: new Date(k + 'T12:00').toLocaleDateString('en-GB', { month: 'narrow' }), t: mName(k) }));
+    const top = Math.max(1, ...bars.map(b => Math.max(b.v, b.due || 0))), sel = bars.find(b => b.k === F.bar) || bars.at(-1), some = bars.some(b => b.due && b.v < b.due);
+    return `<div class="card finc"><div class="fhd"><h3>Income</h3><div class="seg" role="group" aria-label="Income by">${[['month', 'Months'], ['year', 'Years']].map(([k, t]) => `<button type="button" class="${(yearly ? 'year' : 'month') === k ? 'on' : ''}" data-fee="inc" data-v="${k}">${t}</button>`).join('')}</div></div>
+     <div class="fsel" aria-live="polite"><small>${esc(sel.t)}</small><b>${money(sel.v)}</b>${sel.due ? `<small>of ${money(sel.due)}</small>` : ''}</div>
+     <div class="fchart" style="--n:${bars.length}">${bars.map(b => `<button type="button" data-fee="bar" data-v="${b.k}" class="${b === sel ? 'on' : ''}" aria-label="${esc(b.t)}: ${money(b.v)}${b.due ? ` of ${money(b.due)}` : ''}" title="${esc(b.t)}: ${money(b.v)}${b.due ? ` of ${money(b.due)}` : ''}"><span>${b.due ? `<u style="bottom:${b.due / top * 100}%"></u>` : ''}<i style="height:${b.v / top * 100}%"></i></span><small>${b.l}</small></button>`).join('')}</div>
+     ${some ? '<p class="fkey"><span><i></i>Collected</span><span><u></u>All fees due</span></p>' : ''}
+     <div class="fplan"><div><small>${Y} so far</small><b>${money(by[Y] || 0)}</b></div><div><small>Average month</small><b>${money(Math.round(mean))}</b></div><div><small>If everyone pays</small><b>${money(full)}</b><small>a month</small></div></div>
+     ${rate != null && full ? `<p class="ftip">For the budget, plan on about <b>${money(Math.round(full * rate / 100) * 100)}</b> a month. About ${Math.round(rate * 100)}% of the fees arrived in ${past.length > 1 ? `the last ${past.length} full months` : 'the last full month'}.</p>` : ''}</div>`;
+  }
+  /* one student in the month on the screen */
+  function kidSheet(sid){
+    const s = stu(sid), m = F.month || thisMonth(), x = statusOf(sid, m); if (!s) return;
+    dlg.innerHTML = `<form method="dialog"><div class="full pp1">${av(s.name, s.photo)}<div><h3 style="margin:0">${esc(s.name)}</h3><span class="muted">${esc(cls(s.class_id)?.name || 'No class')} · ${esc(mName(m))}</span></div></div>
+     <div class="full fplan"><div><small>Fee</small><b>${x.fee == null ? 'Not set' : money(x.fee)}</b></div><div><small>Paid</small><b>${money(x.got)}</b></div><div><small>Left</small><b>${money(x.left)}</b></div></div><div class="full">${pill(x.k)}</div>
+     ${x.ps.length ? `<div class="full">${x.ps.map(p => `<div class="feerow"><div class="grow"><b>${money(p.amount)}</b> <span class="muted">${esc(p.image_path ? 'Screenshot' : p.method || 'Cash')} · ${esc(nice(cameOn(p)))}</span></div><button type="button" class="sm ${p.status === 'waiting' ? 'pri' : ''}" data-fee="review" data-id="${esc(p.id)}">${p.status === 'waiting' ? 'Check' : 'View'}</button></div>`).join('')}</div>` : ''}
+     <div class="acts"><button type="button" data-fee="one" data-id="${esc(sid)}">${x.fee == null ? 'Set fee' : 'Change fee'}</button><button type="button" class="pri" data-fee="cash" data-id="${esc(sid)}">Record payment</button><button autofocus>Close</button></div></form>`;
+    dlg.querySelector('form').onclick = e => { const b = e.target.closest('[data-fee]'); if (b) { dlg.close(); click(b); } };
+    dlg.showModal();
+  }
+  async function remind(ids){
+    const at = new Date().toISOString(), m = F.month || thisMonth();
+    await q(sb.from('fee_reminders').upsert(ids.map(student_id => ({ student_id, fee_month: m, sent_at: at })), { onConflict: 'student_id,fee_month' }), 'Sending the reminder');
+    for (const id of ids) F.rem[id] = at; toast(ids.length > 1 ? `Reminder sent to ${ids.length} families.` : `Reminder sent. ${first(stu(ids[0]))}'s family will see it when they open the app.`); render();
   }
 
   /* ---------- principal: forms ---------- */
@@ -223,7 +279,7 @@ window.makeFees = ({ pic, sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag,
     return [...new Set(F.late.map(x => x.student_id))].filter(sid => (!only || sid === only) && stu(sid)).map(sid => {
       const ls = F.late.filter(x => x.student_id === sid), ms = ls.map(x => mName(x.fee_month)), name = isS() ? 'Your' : esc((stu(sid).name || '').split(' ')[0]) + "'s";
       const list = ms.length > 1 ? ms.slice(0, -1).join(', ') + ' and ' + ms[ms.length - 1] : ms[0];
-      return `<div class="card feelate" role="status"><div class="grow"><b>Fee reminder</b><p>Assalamu alaikum. ${name} fee for <b>${esc(list)}</b> has not reached us yet${ls.length === 1 ? `. The last day to pay was ${esc(nice(ls[0].due_date))}` : ''}. Please pay when you can and send the screenshot here.${ls.some(x => x.was_rejected) ? ' A screenshot sent earlier was not accepted. Its reason is in the Fees list.' : ''}</p><p class="muted">If you have already paid, please ignore this message. JazakAllah khair.</p></div><button class="pri" data-fee="send" data-id="${esc(sid)}" data-fm="${esc(ls[0].fee_month)}">Send fee</button></div>`; }).join('');
+      return `<div class="card feelate" role="status"><span class="chp">${BELL}</span><div class="grow"><b>${ls.some(x => x.reminded_at) ? 'A reminder from the principal' : 'Fee reminder'}</b><p>Assalamu alaikum. ${name} fee for <b>${esc(list)}</b> has not reached us yet${ls.length === 1 ? `. The last day to pay ${ls[0].due_date < today() ? 'was' : 'is'} ${esc(nice(ls[0].due_date))}` : ''}. Please pay when you can and send the screenshot here.${ls.some(x => x.was_rejected) ? ' A screenshot sent earlier was not accepted. Its reason is in the Fees list.' : ''}</p><p class="muted">If you have already paid, please ignore this message. JazakAllah khair.</p></div><button class="pri" data-fee="send" data-id="${esc(sid)}" data-fm="${esc(ls[0].fee_month)}">Send fee</button></div>`; }).join('');
   }
   const FAM = { waiting: ['Waiting', 'waiting'], confirmed: ['Confirmed', 'paid'], rejected: ['Not accepted', 'late'] };
   // the last six months at a glance: paid, being checked, or needs you
@@ -249,11 +305,21 @@ window.makeFees = ({ pic, sb, $, esc, toast, q, D, ui, setUi, stu, cls, demoTag,
     if (a === 'review') return review(id);
     if (a === 'send' && family()) return sendForm(id, b.dataset.fm);
     if (!isP()) return;
+    if (a === 'tab') { setUi('feeK', b.dataset.v); render(); return; }
+    if (a === 'inc') { setUi('feeInc', b.dataset.v); F.bar = ''; render(); return; }
+    if (a === 'bar') { F.bar = b.dataset.v; render(); return; }
+    if (a === 'kid') return kidSheet(id);
+    if (a === 'remind') { b.disabled = true; return remind([id]).catch(() => { b.disabled = false; }); }
+    if (a === 'remindAll') {
+      const ids = inClass(rowsOf(F.month || thisMonth()), 'unpaid').map(x => x.s.id).filter(canRemind);
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = `Press again to remind ${ids.length} families`; return; }
+      b.disabled = true; return remind(ids).catch(() => { b.disabled = false; });
+    }
     if (a === 'list') listForm(); else if (a === 'one') oneForm(id); else if (a === 'cash') cashForm(id); else if (a === 'month') setMonth(b.dataset.fm);
   }
   function change(t){
     if (t.id === 'feeMonth') { setMonth(t.value); return true; }
-    if (t.id === 'feeC' || t.id === 'feeK') { setUi(t.id, t.value); render(); return true; }
+    if (t.id === 'feeC') { setUi(t.id, t.value); render(); return true; }
     return false;
   }
   return { load, reset, view, card, reminder, studentField, feeError, saveStudent, click, change, ready: () => F.ready, waiting: () => F.waiting.length };
