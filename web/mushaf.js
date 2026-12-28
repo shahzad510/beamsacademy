@@ -105,7 +105,7 @@ addEventListener('online', flush);
 /* ---------- screens ---------- */
 function view(sid){
   const s = stu(sid); if (!s) return '<div class="empty">Student not found.</div>';
-  if (!S || S.sid !== sid) { S = { sid, page: 0, zoom: 1, hide: 0, shown: new Set(), peek: new Set(), hit: new Set(), auto: null, lis: null, tar: !!store.get('zia-tar'), rec: canMark() ? store.get(dKey(sid)) : null }; if (S.rec) S.page = S.rec.to; }
+  if (!S || S.sid !== sid) { S = { sid, page: 0, zoom: 1, hide: 0, shown: new Set(), peek: new Set(), hit: new Set(), auto: null, lis: null, tar: !!store.get('zia-tar'), rec: canMark() ? store.get(dKey(sid)) : null }; if (S.rec) S.page = S.rec.page || S.rec.to; }
   return `<div class="mz" id="mz"><p class="muted" id="mzMsg">Opening the Quran…</p></div>`;
 }
 async function mount(){
@@ -131,6 +131,7 @@ async function draw(){
   const loaded = await Promise.all(many.map(async x => [x, await getPage(x), tarOn ? await getTar(x) : null]));
   if (S !== me || me.page !== p || !$('#mz')) return;
   store.set(lastKey(), { ...store.get(lastKey()), [me.sid]: p }); // open here next time
+  if (me.rec && !me.since) clock();
   if (me.lis && !ayahsOf(loaded[0][1]).includes(me.lis.k)) { lisPause(); me.lis.k = ayahsOf(loaded[0][1])[0]; me.lis.n = 1; }
   const wasTop = me.auto && pageEl(p)?.getBoundingClientRect().top; // auto scroll: keep the text where it is on the screen
   const wk = weak(me.sid), rec = me.rec, teach = canMark(), first = esc((stu(me.sid).name || '').split(' ')[0]);
@@ -161,9 +162,9 @@ async function draw(){
   <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button>${rec ? '' : `<button class="sm ${me.lis ? 'on' : ''}" data-m="listen">Listen</button>`}<button class="sm" data-m="zoom" data-z="-1" aria-label="Make the page smaller">A−</button><button class="sm" data-m="zoom" data-z="1" aria-label="Make the page bigger">A+</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
   <div id="mzPages">${loaded.map(sheet).join('')}</div>
   ${rec ? `<div class="mzdock"><div class="pens" role="group" aria-label="Pens">${Object.entries(PEN).map(([v, t]) => `<button class="m-${v}" data-m="pen" data-v="${v}" aria-pressed="${pen === v}">${PENCIL}<span>${t}</span><b>${cnt(v)}</b></button>`).join('')}</div>
-   <div class="penrow">${me.auto ? '' : `<button data-m="next" aria-label="Next page" ${p >= meta.pages ? 'disabled' : ''}>←</button>`}<button data-m="undo" ${rec.undo?.length ? '' : 'disabled'}>Undo</button><button class="pri" data-m="finish">Finish ${SES[rec.session]}</button>${me.auto ? '' : `<button data-m="prev" aria-label="Page before" ${p <= 1 ? 'disabled' : ''}>→</button>`}</div>${me.auto ? autoBar(me) : ''}</div>`
+   <div class="penrow">${me.auto ? '' : `<span class="pgset" role="group" aria-label="Change the page"><button data-m="next" aria-label="Next page" ${p >= meta.pages ? 'disabled' : ''}>←</button><button data-m="goto" class="pgno" aria-label="Page ${pn(p)}. Go to another page, surah or para">Page ${pn(p)}</button><button data-m="prev" aria-label="Page before" ${p <= 1 ? 'disabled' : ''}>→</button></span>`}<button data-m="undo" aria-label="Undo" title="Undo" ${rec.undo?.length ? '' : 'disabled'}>${UNDO}</button><button class="pri" data-m="finish">Finish ${SES[rec.session]}</button></div>${me.auto ? autoBar(me) : ''}</div>`
    : me.auto ? autoBar(me) : `${me.lis ? lisBar(me.lis) : ''}<div class="mznav"><button data-m="next" ${p >= meta.pages ? 'disabled' : ''}>← Next</button><b>Page ${pn(p)}</b><button data-m="prev" ${p <= 1 ? 'disabled' : ''}>Back →</button></div>`}
-  ${rec ? `<p class="note">Touch a word to mark it with the chosen pen, or slide along a line to mark several words. Touch a mark again to remove it. Press and hold a word to add a note. To scroll, move up or down as usual. To put the pen down, tap it. <button class="link" data-m="cancel">Cancel this recitation</button></p>`
+  ${rec ? `<p class="note">Touch a word to mark it with the chosen pen, or slide along a line to mark several words. Touch a mark again to remove it. Press and hold a word to add a note. To scroll, move up or down as usual. To put the pen down, tap it. To change the page, use the arrows or tap the page number. Only pages where you mark a word or stay a while are counted. <button class="link" data-m="cancel">Cancel this recitation</button></p>`
    : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${sessions().map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.${isP() ? ' Saved as heard by the principal.' : ''}</span>${lastPages(me.sid, p)}</div>`
    : `<div class="card mzstart"><b>Test myself: hide</b><div class="chips">${HIDE.map((t, i) => `<button class="chip ${me.hide === i ? 'on' : ''}" data-m="hide" data-v="${i}" aria-pressed="${me.hide === i}">${t}</button>`).join('')}</div>
     <span class="muted" id="mzPeek">${peekText()}</span>${plan(me.sid).some(x => x.page === p) ? `<button data-m="done" data-p="${p}" class="${planDone(me.sid).includes(p) ? 'on' : ''}">${planDone(me.sid).includes(p) ? '✓ Revised today' : 'I have revised this page'}</button>` : ''}</div>`}
@@ -202,14 +203,31 @@ function zoomButtons(){ const b = main.querySelectorAll('[data-m="zoom"]'); if (
 addEventListener('resize', () => { if ($('#mzPages')) { fit(); zoomButtons(); } });
 
 const keep = () => { if (!store.set(dKey(S.sid), S.rec)) toast('This phone is out of storage. Press Finish soon so marks are not lost.'); };
-const heard = p => { if (S.rec) { S.rec.from = Math.min(S.rec.from, p); S.rec.to = Math.max(S.rec.to, p); keep(); } };
-function go(p, hit){ p = Math.max(1, Math.min(meta.pages, p)); if (p === S.page && !hit) return; const was = S.page; S.page = p; S.shown.clear(); S.peek.clear(); S.hit = hit || new Set(); heard(p);
+/* Pages can be changed freely while listening. A page counts as heard when a word on it is marked, or when it
+   was open for STAY, so turning pages to find the place counts nothing. The Finish box shows them to correct. */
+const STAY = 15000;
+function clock(){ // add the time spent on the open page, and start again from now
+  const r = S?.rec; if (!r) { if (S) S.since = 0; return; }
+  if (!r.seen) { r.seen = {}; for (let p = r.from; p <= r.to; p++) r.seen[p] = STAY; } // begun before pages were timed
+  if (S.since) r.seen[S.page] = (r.seen[S.page] || 0) + Date.now() - S.since;
+  S.since = !document.hidden && !dlg.open && $('#mz') && location.hash === '#q-' + S.sid ? Date.now() : 0; r.page = S.page; store.set(dKey(S.sid), r);
+}
+document.addEventListener('visibilitychange', () => { if (S?.rec) clock(); });
+addEventListener('hashchange', () => { if (S?.rec) clock(); });
+dlg.addEventListener('close', () => { if (S?.rec) clock(); });
+/* the pages heard, as runs: [[39, 41], [200, 200]] */
+function runs(r){
+  const ps = [...new Set([...Object.keys(r.seen || {}).filter(p => r.seen[p] >= STAY).map(Number), ...Object.values(r.marks).map(m => m.page)])].sort((a, b) => a - b), out = [];
+  for (const p of ps.length ? ps : [S.page]) { const l = out[out.length - 1]; if (l && p === l[1] + 1) l[1] = p; else out.push([p, p]); }
+  return out;
+}
+function go(p, hit){ p = Math.max(1, Math.min(meta.pages, p)); if (p === S.page && !hit) return; const was = S.page; clock(); S.page = p; if (S.rec) clock(); S.shown.clear(); S.peek.clear(); S.hit = hit || new Set();
   draw().catch(e => { S.page = was; toast(e.message); }); }
 /* one touch, one slide or one choice in the menu is one step for Undo */
 function mark(keys, kind, p, note){
   const r = S.rec, m = r.marks; r.undo = [...(r.undo || []), keys.map(k => [k, m[k] || null])].slice(-50);
   for (const k of keys) { if (kind) m[k] = { kind, page: m[k]?.page || p, note: note ?? m[k]?.note ?? '' }; else delete m[k]; }
-  if (kind) heard(p); keep(); navigator.vibrate?.(12); draw();
+  keep(); navigator.vibrate?.(12); draw();
 }
 function undo(){
   const r = S.rec, step = r.undo?.pop(); if (!step) return; let at = 0;
@@ -219,6 +237,7 @@ function undo(){
 
 /* ---------- pens: like marking a printed Quran, a touch marks a word and a slide marks along the line ---------- */
 const PEN = { mistake: 'Mistake', atkan: 'Stop', tajweed: 'Tajweed' };
+const UNDO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4L4 8l4 4M4 8h10a6 6 0 0 1 0 12H8"/></svg>';
 const PENCIL = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 21l1.2-5L16.5 3.700a2 2 0 0 1 2.800 0l1 1a2 2 0 0 1 0 2.800L8 19.800z"/></svg>';
 let pen = store.get('zia-pen') || 'mistake', ink = null, moved = 0, last = { k: '', t: 0 };
 addEventListener('scroll', () => { moved = Date.now(); }, { capture: true, passive: true });
@@ -305,29 +324,39 @@ function markMenu(k){
     dlg.close(); const sid = S.sid; delete hist[sid]; await afterSave([sid]); mount(); };
   dlg.showModal();
 }
-function startRec(ses){ lisClose(); S.rec = { id: crypto.randomUUID(), session: ses, date: today(), at: new Date().toISOString(), from: S.page, to: S.page, marks: {} }; keep(); draw(); if (pen !== 'off') toast('Touch a word to mark it, or slide along a line'); }
+function startRec(ses){ lisClose(); if (unpark(S.sid, ses)) { S.page = S.rec.page; toast(`Going on with the ${SES[ses].toLowerCase()} that was not finished`); }
+  else { S.rec = { id: crypto.randomUUID(), session: ses, date: today(), at: new Date().toISOString(), page: S.page, seen: {}, marks: {} }; toast(`To start on another page, tap "Page ${pn(S.page)}"`); }
+  S.since = 0; keep(); draw(); }
+/* One that was not finished never blocks another: it is kept on this phone, and goes on when that lesson is chosen again.
+   With no marks and less than a minute of listening there is nothing to keep. */
+const pKey = (sid, ses) => dKey(sid) + '-' + ses, live = r => !!r && (Object.keys(r.marks).length > 0 || (r.date === today() && Object.values(r.seen || {}).reduce((a, b) => a + b, 0) >= 60000));
+function park(){ const r = S.rec; if (!r) return; clock(); if (live(r)) { store.set(pKey(S.sid, r.session), r); toast(`${SES[r.session]} is kept. Choose ${SES[r.session]} again to go on with it.`); } S.rec = null; S.since = 0; store.set(dKey(S.sid), null); }
+function unpark(sid, ses){ const r = store.get(pKey(sid, ses)); if (!r) return false; S.rec = r; store.set(pKey(sid, ses), null); return true; }
 /* From the register: open the Quran and start to listen at once. One that was not finished is opened again instead. ret: where to go after Finish. */
-const half = sid => canMark() && store.get(dKey(sid))?.session || '';
+const half = (sid, ses) => { if (!canMark()) return false; const r = store.get(dKey(sid)); return (r?.session === ses && live(r)) || !!store.get(pKey(sid, ses)); };
 function listen(sid, ses, page, ret){
-  view(sid); S.ret = ret; S.auto = null; const old = S.rec;
-  if (old) { S.page = old.to; if (old.session !== ses) toast(`${SES[old.session]} is not finished yet. Finish it first.`); }
-  else { S.page = page || 0; S.begin = ses; }
+  view(sid); S.ret = ret; S.auto = null; if (S.rec && (S.rec.session !== ses || !live(S.rec))) park();
+  if (S.rec) S.page = S.rec.page || S.rec.to; else { S.page = page || 0; S.begin = ses; }
   location.hash = 'q-' + sid;
 }
 function finishDialog(){
-  const r = S.rec;
-  dlg.innerHTML = `<form method="dialog"><h3>Finish ${SES[r.session]}</h3><label>First page heard<input name="a" type="number" min="1" max="${pn(meta.pages)}" value="${pn(r.from)}"></label><label>Last page heard<input name="b" type="number" min="1" max="${pn(meta.pages)}" value="${pn(r.to)}"></label>
+  clock(); const r = S.rec, num = (n, v, t) => `<input class="${n}" type="number" inputmode="numeric" min="${pn(1)}" max="${pn(meta.pages)}" value="${v}" aria-label="${t}">`;
+  const run = ([a, b]) => `<div class="hpr"><span>Page</span>${num('a', a, 'First page heard')}<span>to</span>${num('b', b, 'Last page heard')}<button type="button" data-rm aria-label="Remove these pages">✕</button></div>`;
+  dlg.innerHTML = `<form method="dialog"><h3>Finish ${SES[r.session]}</h3><div class="full hps" role="group" aria-label="Pages heard"><b>Pages heard</b><div id="hpL">${runs(r).map(x => run(x.map(pn))).join('')}</div><button type="button" class="link" id="hpA">Add other pages</button></div>
    ${canTest() ? `<div class="full gpick" role="group" aria-label="How well"><span>How well?</span><div>${[1, 2, 3, 4].map(n => `<button type="button" class="chip" data-g="${n}" aria-pressed="false">${GRADE[n]}</button>`).join('')}</div></div>` : ''}
    <p class="full muted" style="margin:0">Only count pages really heard, because clean pages clear old marks. ${r.session === 'test' ? "A test has its own result and does not change today's lesson." : "This is added to today's lesson."}${isP() ? ' Parents will see that the principal listened.' : ''}</p><p class="err full" id="ferr"></p><div class="acts"><button type="button" id="fcan">Go back</button><button class="pri">Save</button></div></form>`;
   const f = dlg.querySelector('form'); let grade = null; $('#fcan').onclick = () => dlg.close();
-  f.onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; grade = +b.dataset.g; f.querySelectorAll('[data-g]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
-  f.onsubmit = e => { e.preventDefault(); const a = +f.a.value - pn(0), b = +f.b.value - pn(0), ms = Object.entries(r.marks);
-    if (!(a >= 1 && b >= a && b <= meta.pages)) { $('#ferr').textContent = 'Check the page numbers.'; return; }
-    if (ms.some(([, m]) => m.page < a || m.page > b)) { $('#ferr').textContent = 'A marked word is on a page outside this range.'; return; }
+  $('#hpA').onclick = () => { $('#hpL').insertAdjacentHTML('beforeend', run(['', ''])); $('#hpL').lastElementChild.querySelector('.a').focus(); };
+  f.onclick = e => { const x = e.target.closest('[data-rm]'); if (x) { x.parentElement.remove(); return; } const b = e.target.closest('[data-g]'); if (!b) return; grade = +b.dataset.g; f.querySelectorAll('[data-g]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
+  f.onsubmit = e => { e.preventDefault(); const ms = Object.entries(r.marks), rs = [...f.querySelectorAll('.hpr')].map(x => [x.querySelector('.a').value, x.querySelector('.b').value || x.querySelector('.a').value]).filter(([a, b]) => a || b).map(x => x.map(v => +v - pn(0))).sort((x, y) => x[0] - y[0]);
+    if (!rs.length) { $('#ferr').textContent = 'Write which pages were heard.'; return; }
+    if (rs.some(([a, b], i) => !(Number.isInteger(a) && Number.isInteger(b) && a >= 1 && b >= a && b <= meta.pages) || (i && a <= rs[i - 1][1]))) { $('#ferr').textContent = 'Check the page numbers.'; return; }
+    const lost = ms.find(([, m]) => !rs.some(([a, b]) => m.page >= a && m.page <= b)); if (lost) { $('#ferr').textContent = `Page ${pn(lost[1].page)} has a marked word, so it must be one of the pages heard.`; return; }
     if (canTest() && !grade) { $('#ferr').textContent = 'Choose how well it went.'; return; }
-    const row = { id: r.id, student_id: S.sid, grade, ...(['sabqi', 'manzil'].includes(r.session) ? { portion: portionOf(a, b) } : {}), lesson_date: r.date, session: r.session, from_page: a, to_page: b, heard_at: r.at,
-      marks: ms.map(([k, m]) => { const [surah, ayah, word] = k.split(':').map(Number); return { surah, ayah, word, page: m.page, kind: m.kind, note: m.note }; }) };
-    if (!store.set(qKey(), [...(store.get(qKey()) || []), row])) { $('#ferr').textContent = 'This phone is out of storage, so it could not be saved.'; return; }
+    // each run of pages is saved by itself, so the pages between them are never counted as heard. The same heard_at keeps them together
+    const rows = rs.map(([a, b], i) => ({ id: i ? crypto.randomUUID() : r.id, student_id: S.sid, grade, ...(!i && ['sabqi', 'manzil'].includes(r.session) ? { portion: portionOf(a, b) } : {}), lesson_date: r.date, session: r.session, from_page: a, to_page: b, heard_at: r.at,
+      marks: ms.filter(([, m]) => m.page >= a && m.page <= b).map(([k, m]) => { const [surah, ayah, word] = k.split(':').map(Number); return { surah, ayah, word, page: m.page, kind: m.kind, note: m.note }; }) }));
+    if (!store.set(qKey(), [...(store.get(qKey()) || []), ...rows])) { $('#ferr').textContent = 'This phone is out of storage, so it could not be saved.'; return; }
     dlg.close(); S.rec = null; store.set(dKey(S.sid), null); draw();
     if (!navigator.onLine) toast('No internet. Saved on this phone and sent when it returns.');
     const ret = S.ret; S.ret = '';
@@ -356,7 +385,7 @@ function startAuto(){
     if (part >= 1) { const d = Math.floor(part), y = scrollY; part -= d; scrollBy({ top: d, behavior: 'instant' });
       if (scrollY === y && me.page + 2 >= meta.pages) return stop('This is the end of the Quran.'); }
     // the page has moved off the top: make the next one the current page
-    if (el.getBoundingClientRect().bottom < 70 && me.page < meta.pages) { busy = true; me.page++; me.shown.clear(); heard(me.page);
+    if (el.getBoundingClientRect().bottom < 70 && me.page < meta.pages) { busy = true; clock(); me.page++; if (me.rec) clock(); me.shown.clear();
       draw().catch(e => { me.page--; stop(e.message); }).finally(() => { busy = false; }); }
   };
   draw().then(() => requestAnimationFrame(tick)).catch(e => stop(e.message));
@@ -391,9 +420,7 @@ function gotoDialog(){
     if (b.dataset.ay) { try { const r = await ayahPage(...b.dataset.ay.split(':').map(Number)); if (r) { dlg.close(); jump(...r); } else $('#ferr').textContent = 'That surah does not have this ayah.'; } catch (x) { $('#ferr').textContent = x.message; } } };
   dlg.showModal();
 }
-/* a jump during a recitation would count every page between, so it is not allowed there */
 function jump(p, hit){
-  if (S.rec && (p < S.rec.from - 1 || p > S.rec.to + 1)) { toast('Finish this recitation first, then go to another place.'); return; }
   if (S.auto) S.auto = null; go(p, hit || new Set()); pageEl(p)?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -448,7 +475,7 @@ main.addEventListener('click', async e => {
   const b = e.target.closest('[data-m]'); if (!b) return; const a = b.dataset.m;
   if (a === 'next') go(S.page + 1); if (a === 'prev') go(S.page - 1);
   if (a === 'zoom') { const now = Math.min(S.zoom, topZoom()); zoomTo(b.dataset.z > 0 ? Math.min(topZoom(), ZOOM.find(z => z > now + .01) || 2) : ZOOM.findLast(z => z < now - .01) || 1); }
-  if (a === 'goto') gotoDialog(); if (a === 'find') findDialog();
+  if (a === 'goto') gotoDialog(); if (a === 'find') findDialog(); if ((a === 'goto' || a === 'find') && S.rec) clock(); // looking for a place is not listening
   if (a === 'tar') { S.tar = !S.tar; store.set('zia-tar', S.tar || null); draw().catch(e => { S.tar = false; toast(e.message); }); }
   if (a === 'auto') { S.auto ? stopAuto() : startAuto(); }
   if (S.auto && a === 'pause') { S.auto.on = !S.auto.on; b.textContent = S.auto.on ? 'Pause' : 'Play'; }
@@ -460,7 +487,7 @@ main.addEventListener('click', async e => {
   if (a === 'listen') { if (S.lis) lisClose(); else { S.auto = null; S.lis = { k: onPage()[0], n: 1, on: false }; } draw(); }
   if (S.lis && a === 'lplay') { if (S.lis.on) { lisPause(); lisShow(); } else if (au.src === audioUrl(S.lis.k) && au.currentTime && !au.ended) { S.lis.on = true; lisSound(); lisShow(); } else lisPlay(S.lis.k); }
   if (S.lis && (a === 'lnext' || a === 'lprev')) { const all = onPage(), k = all[all.indexOf(S.lis.k) + (a === 'lnext' ? 1 : -1)]; if (k) lisPlay(k); }
-  if (a === 'retry') rerender(); if (a === 'finish') finishDialog(); if (a === 'flush') { await flush(); if ($('#mz')) mount(); }
+  if (a === 'retry') rerender(); if (a === 'finish') { finishDialog(); clock(); } if (a === 'flush') { await flush(); if ($('#mz')) mount(); }
   if (a === 'start') startRec(b.dataset.v);
   if (a === 'cancel') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to throw away these marks'; return; } S.rec = null; store.set(dKey(S.sid), null); draw(); }
   if (a === 'del') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again'; return; } const sid = S.sid, { error } = await sb.rpc('delete_recitation', { rid: b.dataset.id }); if (error) { toast('Could not remove: ' + error.message); return; } delete hist[sid]; await afterSave([sid]); mount(); }
@@ -494,12 +521,12 @@ function card(sid){
    ${markedLine(sid)}${todo.length ? `<p class="muted" style="margin:0 0 4px">${left ? `Today's revision: ${left} page${left > 1 ? 's' : ''} left` : "Today's revision is complete. Ma sha Allah!"}</p>${todo.map(x => { const d = done.includes(x.page); return `<div class="award"><div class="grow"><b>Page ${pn(x.page)}</b><br><span class="muted">${x.why}</span></div>${canMark() ? '' : `<button class="sm ${d ? 'on' : ''}" data-mdone="${x.page}" data-sid="${esc(sid)}" aria-pressed="${d}">${d ? '✓ Done' : 'Done'}</button>`}<button class="sm" data-mpage="${x.page}" data-sid="${esc(sid)}">Open</button></div>`; }).join('')}` : '<p class="muted" style="margin:0">The daily revision plan appears here after the first recitation is marked.</p>'}</div>`;
 }
 main.addEventListener('click', e => { const b = e.target.closest('[data-mdone]'); if (b) { planTick(b.dataset.sid, +b.dataset.mdone); rerender(); } });
-main.addEventListener('click', e => { const b = e.target.closest('[data-mpage]'); if (!b) return; const sid = b.dataset.sid; if (!S || S.sid !== sid) view(sid); if (!S.rec) S.page = +b.dataset.mpage; location.hash = 'q-' + sid; });
+main.addEventListener('click', e => { const b = e.target.closest('[data-mpage]'); if (!b) return; const sid = b.dataset.sid; if (!S || S.sid !== sid) view(sid); park(); S.page = +b.dataset.mpage; location.hash = 'q-' + sid; });
 
 /* open the reader at one place, with these words shown */
 function openAt(sid, p, keys){
   if (!S || S.sid !== sid) view(sid);
-  if (S.rec) { toast('Finish the recitation you started first.'); location.hash = 'q-' + sid; return; }
+  park();
   lisClose(); Object.assign(S, { page: p, auto: null, hide: 0, hit: new Set(keys), back: 'w-' + sid, jumped: true }); S.shown.clear(); location.hash = 'q-' + sid;
 }
 /* all the words of one ayah, also when it runs over to another page */

@@ -22,7 +22,7 @@ function home(){
    <div class="lsb">${kinds().map(k => `<button type="button" class="k-${k}" data-hear="${k}">${chip(icon(k))}<span><b>${KIND[k][0]}</b><small>${KIND[k][1]}</small></span></button>`).join('')}</div></section>`;
 }
 function status(s, k){
-  const rs = heard(s.id, k), me = rs.some(mine), other = rs.some(r => !mine(r)), half = mz.half(s.id) === k;
+  const rs = heard(s.id, k), me = rs.some(mine), other = rs.some(r => !mine(r)), half = mz.half(s.id, k);
   return half ? '<em class="half">Not finished</em>' : [me ? `<em class="ok">${pic.ic('tick')}${isP() ? 'You heard it' : 'Heard'}</em>` : '', other ? `<em>${isP() ? 'Teacher heard it' : `${pic.ic('star')}Principal heard it`}</em>` : ''].join('');
 }
 /* choose the student */
@@ -45,7 +45,7 @@ function what(sid){
   dlg.showModal();
 }
 async function go(sid, k, from){
-  if (k === 'test' && !mz.half(sid)) return testFrom(sid, from);
+  if (k === 'test' && !mz.half(sid, 'test')) return testFrom(sid, from);
   dlg.close(); const page = k === 'test' ? 0 : await startPage(sid, k).catch(() => 0);
   // the teacher goes on to the register, where the grade is filled in and the ayat can be added
   mz.listen(sid, k, page, isT() && k !== 'test' && from === 'overview' ? toRegister(sid) : from);
@@ -69,18 +69,33 @@ function rows(sid){
   if (!H[sid]) { const me = H[sid] = { list: [] };
     Promise.all([sb.from('recitations').select('*, word_marks(surah,ayah,word,page,kind)').eq('student_id', sid).or('heard_role.eq.principal,session.eq.test').order('heard_at', { ascending: false }).limit(300),
       sb.from('mark_tests').select('*').eq('student_id', sid).eq('heard_role', 'principal').order('heard_at', { ascending: false }).limit(100)]).then(([r, t]) => {
-      me.list = [...(r.data || []), ...(t.data || []).map(x => ({ ...x, session: 'words', lesson_date: x.tested_on }))].sort((a, b) => b.heard_at < a.heard_at ? -1 : 1);
+      me.list = [...joined(r.data || []), ...(t.data || []).map(x => ({ ...x, session: 'words', lesson_date: x.tested_on }))].sort((a, b) => b.heard_at < a.heard_at ? -1 : 1);
       if (H[sid] === me && me.list.length) render(); }, () => { delete H[sid]; }); }
   return H[sid].list;
 }
-const pages = r => mz.pageNo && r.from_page ? r.from_page === r.to_page ? `page ${mz.pageNo(r.from_page)}` : `pages ${mz.pageNo(r.from_page)} to ${mz.pageNo(r.to_page)}` : '';
+/* one listening with pages from different places is saved in parts: show it as one */
+function joined(rs){
+  const out = [], at = {};
+  for (const r of rs) { const k = r.session + r.heard_at + r.heard_role, o = at[k]; if (!o) { out.push(at[k] = { ...r, runs: [[r.from_page, r.to_page]] }); continue; }
+    o.runs.push([r.from_page, r.to_page]); o.mistakes += r.mistakes; o.atkan += r.atkan; o.word_marks = [...(o.word_marks || []), ...(r.word_marks || [])]; }
+  return out;
+}
+const runText = rs => { const n = mz.pageNo || (p => p), one = []; for (const [a, b] of [...rs].sort((x, y) => x[0] - y[0])) { const l = one[one.length - 1]; if (l && a <= l[1] + 1) l[1] = Math.max(l[1], b); else one.push([a, b]); }
+  const t = one.map(([a, b]) => a === b ? n(a) : `${n(a)} to ${n(b)}`); return `page${t.length > 1 || one[0][0] !== one[0][1] ? 's' : ''} ${t.length > 1 ? t.slice(0, -1).join(', ') + ' and ' : ''}${t[t.length - 1]}`; };
+const pagesOf = rs => runText(rs.map(r => [r.from_page, r.to_page]));
+const pages = r => mz.pageNo && r.from_page ? runText(r.runs || [[r.from_page, r.to_page]]) : '';
 const slips = r => r.session === 'words' ? `${r.results.filter(x => x.ok).length} of ${r.results.length} words correct` : r.mistakes || r.atkan ? [r.mistakes ? plural(r.mistakes, 'mistake') : '', r.atkan ? plural(r.atkan, 'stop') : ''].filter(Boolean).join(', ') : 'No mistakes';
 function item(sid, r, day){
   const by = {}; for (const m of r.word_marks || []) (by[m.page] ||= []).push(`${m.surah}:${m.ayah}:${m.word}`);
   const top = Object.entries(by).sort((a, b) => b[1].length - a[1].length)[0], tag = top ? 'button' : 'div';
   return `<${tag} class="hrow k-${r.session}" ${top ? `type="button" data-word="${top[1].join(' ')}" data-page="${top[0]}" data-sid="${esc(sid)}" aria-label="${NAME[r.session]}, see the marked words"` : ''}>${chip(icon(r.session))}<span><b>${NAME[r.session]}</b><small>${[day ? '' : esc(nice(r.lesson_date)), pages(r)].filter(Boolean).join(', ')}</small></span><span class="hres">${r.grade ? `<b>${gword(r.grade)}</b>${lvl(r.grade, true)}` : ''}<small>${slips(r)}${top ? ' ›' : ''}</small></span></${tag}>`;
 }
-const SEAL = `<span class="seal" aria-hidden="true">${pic.ic('star')}</span>`;
+/* the principal's seal: a scalloped gold medal with an eight-pointed star on green enamel. Flat colours only, so it needs no ids */
+const xy = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return `${(50 + r * Math.cos(a)).toFixed(1)} ${(50 + r * Math.sin(a)).toFixed(1)}`; };
+const spikes = (n, R, r, t = 0) => 'M' + Array.from({ length: n * 2 }, (_, i) => xy(i % 2 ? r : R, t + i * 180 / n)).join('L') + 'Z';
+const lobed = (n, R) => { const c = (R * Math.sin(Math.PI / n) * 1.08).toFixed(1); return 'M' + xy(R, 0) + Array.from({ length: n }, (_, i) => `A${c} ${c} 0 0 1 ${xy(R, (i + 1) * 360 / n)}`).join('') + 'Z'; };
+const SEAL = `<span class="seal" aria-hidden="true"><svg viewBox="0 0 100 100"><path fill="#9a6a14" d="${lobed(20, 45)}"/><path fill="#f0c65c" d="${lobed(20, 43)}"/><path fill="#fff0bd" opacity=".55" d="M50 5A45 45 0 0 0 8 66Q22 30 74 12 63 5 50 5Z"/><circle cx="50" cy="50" r="36.500" fill="#9a6a14"/><circle cx="50" cy="50" r="35" fill="#0b4a37"/><path fill="none" stroke="#f0c65c" stroke-width="1.200" opacity=".75" d="${spikes(16, 32, 27)}"/><path fill="#c08a24" d="${spikes(8, 25, 14.500)}"/><path fill="#ffe08a" d="${spikes(8, 23, 12.500)}"/><path fill="#fff8dd" d="M50 50L${[0, 90, 180, 270].map(a => `${xy(23, a)}L${xy(12.5, a + 22.5)}L50 50`).join('L')}Z"/><circle cx="50" cy="50" r="4.500" fill="#0b4a37"/></svg></span>`;
+const badge = g => `<span class="ppill">${SEAL}<span>Heard by the principal</span>${g ? `<b>${g}</b>` : ''}</span>`;
 /* inn: is this date in the chosen day, week or month */
 function card(s, inn, mode){
   const all = rows(s.id).filter(r => inn(r.lesson_date)), boss = all.filter(r => r.heard_role === 'principal'), tests = all.filter(r => r.heard_role !== 'principal'), day = mode === 'day', when = { day: 'this day', week: 'in the last 7 days', month: 'in the last 30 days', all: 'so far' }[mode];
@@ -91,7 +106,7 @@ function card(s, inn, mode){
 const by = (sid, inn) => rows(sid).filter(r => r.heard_role === 'principal' && inn(r.lesson_date));
 function say(sid, inn){ const a = by(sid, inn); return a.length ? ` The principal listened personally: ${a.slice(0, 6).map(r => `${NAME[r.session].toLowerCase()}${r.grade ? ` (${gword(r.grade).toLowerCase()})` : ''}`).join(', ')}${a.length > 6 ? ` and ${a.length - 6} more` : ''}.` : ''; }
 const on = (sid, ds) => by(sid, d => d === ds).length > 0;
-const pill = (sid, ds) => on(sid, ds) ? `<span class="ppill">${pic.ic('star')}Heard by the principal</span>` : '';
+const pill = (sid, ds) => on(sid, ds) ? badge() : '';
 /* one line for the parents' first page: the newest in the last 7 days */
 function line(s, from){ const a = by(s.id, d => d >= from), d = a[0]?.lesson_date, t = a.filter(r => r.lesson_date === d); return !d ? '' : `<div class="pline">${SEAL}<p><b>Heard by the principal</b><span>${[...new Set(t.map(r => NAME[r.session]))].join(', ')}, ${esc(nice(d)).replace(/^(Today|Yesterday)/, x => x.toLowerCase())}${t[0].grade ? `: ${gword(t[0].grade)}` : ''}</span></p></div>`; }
 const inDay = (sid, ds) => { const a = rows(sid).filter(r => r.lesson_date === ds), p = a.filter(r => r.heard_role === 'principal'), t = a.filter(r => r.heard_role !== 'principal'); return `${p.length ? `<div class="full prin in"><div class="prh">${SEAL}<div><h3>Heard by the principal</h3></div></div>${p.map(r => item(sid, r, true)).join('')}</div>` : ''}${t.map(r => `<div class="full">${item(sid, r, true)}</div>`).join('')}`; };
@@ -102,5 +117,5 @@ async function load(){
   if (!a.error) D.hearOn = true; else if (['42703', '42P01', 'PGRST204', 'PGRST205'].includes(a.error.code)) D.hearOn = false;
   D.heardToday = b.data || D.heardToday || [];
 }
-return { home, who, what, counted, card, say, on, pill, line, inDay, load, name: k => NAME[k], drop: sid => { if (sid) delete H[sid]; else for (const k in H) delete H[k]; } };
+return { home, who, badge, pagesOf, what, counted, card, say, on, pill, line, inDay, load, name: k => NAME[k], drop: sid => { if (sid) delete H[sid]; else for (const k in H) delete H[k]; } };
 };
