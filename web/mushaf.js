@@ -1,9 +1,12 @@
 /* 16-line Quran: reading, marking mistakes, and practice at home.
    app.js calls window.makeMushaf(...) and gives it what it needs.
    The Quran files in web/quran/ are made by tools/build_quran.py. */
-window.makeMushaf = ({ sb, $, esc, toast, today, stu, dlg, userId, backTo, afterSave, rerender, canMark }) => {
+window.makeMushaf = ({ isP = () => false, canTest = () => false, portionOf = () => null, sb, $, esc, toast, today, stu, dlg, userId, backTo, afterSave, rerender, canMark }) => {
 const KIND = { mistake: 'Mistake', atkan: 'Stop (atkan)', tajweed: 'Tajweed' };
-const SES = { sabaq: 'Sabaq', sabqi: 'Sabqi', manzil: 'Manzil' };
+const SES = { sabaq: 'Sabaq', sabqi: 'Sabqi', manzil: 'Manzil', test: 'Test' };
+const sessions = () => Object.entries(SES).filter(([k]) => k !== 'test' || canTest());
+const mayChange = r => canMark() && (isP() || r.heard_role !== 'principal'); // the teacher can't change what the principal heard
+const GRADE = ['', 'Weak', 'Average', 'Good', 'Excellent'];
 const CLEAN = 3; // a marked word clears after this many clean recitations
 const SURAH = 'Al-Fatihah,Al-Baqarah,Aal-Imran,An-Nisa,Al-Maidah,Al-Anam,Al-Araf,Al-Anfal,At-Tawbah,Yunus,Hud,Yusuf,Ar-Rad,Ibrahim,Al-Hijr,An-Nahl,Al-Isra,Al-Kahf,Maryam,Ta-Ha,Al-Anbiya,Al-Hajj,Al-Muminun,An-Nur,Al-Furqan,Ash-Shuara,An-Naml,Al-Qasas,Al-Ankabut,Ar-Rum,Luqman,As-Sajdah,Al-Ahzab,Saba,Fatir,Ya-Sin,As-Saffat,Sad,Az-Zumar,Ghafir,Fussilat,Ash-Shura,Az-Zukhruf,Ad-Dukhan,Al-Jathiyah,Al-Ahqaf,Muhammad,Al-Fath,Al-Hujurat,Qaf,Adh-Dhariyat,At-Tur,An-Najm,Al-Qamar,Ar-Rahman,Al-Waqiah,Al-Hadid,Al-Mujadila,Al-Hashr,Al-Mumtahanah,As-Saff,Al-Jumuah,Al-Munafiqun,At-Taghabun,At-Talaq,At-Tahrim,Al-Mulk,Al-Qalam,Al-Haqqah,Al-Maarij,Nuh,Al-Jinn,Al-Muzzammil,Al-Muddaththir,Al-Qiyamah,Al-Insan,Al-Mursalat,An-Naba,An-Naziat,Abasa,At-Takwir,Al-Infitar,Al-Mutaffifin,Al-Inshiqaq,Al-Buruj,At-Tariq,Al-Ala,Al-Ghashiyah,Al-Fajr,Al-Balad,Ash-Shams,Al-Layl,Ad-Duha,Ash-Sharh,At-Tin,Al-Alaq,Al-Qadr,Al-Bayyinah,Az-Zalzalah,Al-Adiyat,Al-Qariah,At-Takathur,Al-Asr,Al-Humazah,Al-Fil,Quraysh,Al-Maun,Al-Kawthar,Al-Kafirun,An-Nasr,Al-Masad,Al-Ikhlas,Al-Falaq,An-Nas'.split(',');
 // Headings in the Quran's own script and spelling. Shown with the Quran font.
@@ -74,7 +77,7 @@ function marked(sid){
       const test = (said[k] || []).find(x => x.at > at(r)), from = test ? test.at : at(r);
       const seen = after.filter(x => x.at > from && m.page >= x.a && m.page <= x.b), clean = seen.length;
       const how = test?.ok ? 'test' : clean >= CLEAN ? 'clean' : '';
-      out[k] = { ...m, key: k, n: 1, date: r.lesson_date, session: r.session, test, how, cleared: how === 'test' ? test.date : how ? seen[clean - CLEAN].date : null, left: how ? 0 : CLEAN - clean }; }
+      out[k] = { ...m, key: k, n: 1, date: r.lesson_date, session: r.session, heard_role: r.heard_role, test, how, cleared: how === 'test' ? test.date : how ? seen[clean - CLEAN].date : null, left: how ? 0 : CLEAN - clean }; }
     after.push({ a: r.from_page, b: r.to_page, at: at(r), date: r.lesson_date });
   }
   return out;
@@ -111,13 +114,13 @@ async function mount(){
     await getMeta(); await getFont();
     await loadHist(me.sid).catch(() => { hist[me.sid] = hist[me.sid] || []; if ($('#mzMsg')) toast('Earlier marks could not be loaded.'); });
     if (S !== me || !$('#mz')) return;
-    if (!me.page) me.page = (store.get(lastKey()) || {})[me.sid] || startPage(me.sid, 'sabaq');
+    if (!me.page) me.page = (!me.begin && (store.get(lastKey()) || {})[me.sid]) || startPage(me.sid, me.begin || 'sabaq');
     if (me.begin) { const ses = me.begin; me.begin = ''; if (!me.rec) startRec(ses); }
     await draw(); if (me.jumped) { me.jumped = false; main.querySelector('.qw.hit')?.scrollIntoView({ block: 'center' }); }
   } catch (e) { const m = $('#mz'); if (m && S === me) m.innerHTML = `<div class="empty">${esc(e.message)}<p><button data-m="retry">Try again</button></p></div>`; }
 }
 function startPage(sid, ses){
-  const last = (hist[sid] || []).find(r => r.session === ses); if (last) return last.to_page;
+  const h = hist[sid] || [], last = h.find(r => r.session === ses) || h.find(r => r.session === 'sabaq'); if (last) return last.to_page;
   return meta.para[Math.min(29, +stu(sid).paras_done || 0)];
 }
 const paraOf = p => { let n = 1; meta.para.forEach((x, i) => { if (p >= x) n = i + 1; }); return n; };
@@ -152,7 +155,7 @@ async function draw(){
   const here = Object.values(wk).filter(m => m.page === p);
   const side = $('#mzPages') && pageEl(p) ? $('#mzPages').scrollLeft : 0; // a mark must not move a zoomed page
   $('#mz').innerHTML = `
-  <div class="mzbar"><a href="#${me.hit.size && me.back ? esc(me.back) : esc(me.ret || backTo(me.sid))}">← ${me.hit.size && me.back ? 'Marked words' : me.ret ? 'Register' : first}</a>
+  <div class="mzbar"><a href="#${me.hit.size && me.back ? esc(me.back) : esc(me.ret || backTo(me.sid))}">← ${me.hit.size && me.back ? 'Marked words' : me.ret === 'register' ? 'Register' : me.ret === 'overview' ? 'Home' : first}</a>
    <button data-m="goto">Go to</button><button data-m="find">Search</button>
    </div>
   <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button>${rec ? '' : `<button class="sm ${me.lis ? 'on' : ''}" data-m="listen">Listen</button>`}<button class="sm" data-m="zoom" data-z="-1" aria-label="Make the page smaller">A−</button><button class="sm" data-m="zoom" data-z="1" aria-label="Make the page bigger">A+</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
@@ -161,12 +164,12 @@ async function draw(){
    <div class="penrow">${me.auto ? '' : `<button data-m="next" aria-label="Next page" ${p >= meta.pages ? 'disabled' : ''}>←</button>`}<button data-m="undo" ${rec.undo?.length ? '' : 'disabled'}>Undo</button><button class="pri" data-m="finish">Finish ${SES[rec.session]}</button>${me.auto ? '' : `<button data-m="prev" aria-label="Page before" ${p <= 1 ? 'disabled' : ''}>→</button>`}</div>${me.auto ? autoBar(me) : ''}</div>`
    : me.auto ? autoBar(me) : `${me.lis ? lisBar(me.lis) : ''}<div class="mznav"><button data-m="next" ${p >= meta.pages ? 'disabled' : ''}>← Next</button><b>Page ${pn(p)}</b><button data-m="prev" ${p <= 1 ? 'disabled' : ''}>Back →</button></div>`}
   ${rec ? `<p class="note">Touch a word to mark it with the chosen pen, or slide along a line to mark several words. Touch a mark again to remove it. Press and hold a word to add a note. To scroll, move up or down as usual. To put the pen down, tap it. <button class="link" data-m="cancel">Cancel this recitation</button></p>`
-   : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${Object.entries(SES).map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.</span>${lastPages(me.sid, p)}</div>`
+   : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${sessions().map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.${isP() ? ' Saved as heard by the principal.' : ''}</span>${lastPages(me.sid, p)}</div>`
    : `<div class="card mzstart"><b>Test myself: hide</b><div class="chips">${HIDE.map((t, i) => `<button class="chip ${me.hide === i ? 'on' : ''}" data-m="hide" data-v="${i}" aria-pressed="${me.hide === i}">${t}</button>`).join('')}</div>
     <span class="muted" id="mzPeek">${peekText()}</span>${plan(me.sid).some(x => x.page === p) ? `<button data-m="done" data-p="${p}" class="${planDone(me.sid).includes(p) ? 'on' : ''}">${planDone(me.sid).includes(p) ? '✓ Revised today' : 'I have revised this page'}</button>` : ''}</div>`}
   ${waiting() ? `<div class="alert" style="margin:12px 0 0"><b>${waiting()} recitation${waiting() > 1 ? 's or tests' : ' or test'} waiting to be sent.</b> <button class="sm" data-m="flush">Send now</button></div>` : ''}
   ${!rec && here.length ? `<p class="note">Highlighted words had mistakes before. They fade with each clean recitation and clear after ${CLEAN}, or when they are correct in a revision test.${teach ? ' Press and hold one to change or remove it.' : ''}</p>` : ''}
-  ${teach && !rec && (hist[me.sid] || []).length ? `<details class="card" style="margin-top:12px"><summary>Recent recitations</summary>${hist[me.sid].slice(0, 8).map(r => `<div class="award"><div class="grow"><b>${SES[r.session]}</b>, ${r.from_page === r.to_page ? 'page ' + pn(r.from_page) : `pages ${pn(r.from_page)} to ${pn(r.to_page)}`}<br><span class="muted">${esc(r.lesson_date)}: ${r.mistakes} mistakes, ${r.atkan} stops</span></div><button class="sm dang" data-m="del" data-id="${esc(r.id)}">Remove</button></div>`).join('')}</details>` : ''}`;
+  ${teach && !rec && (hist[me.sid] || []).length ? `<details class="card" style="margin-top:12px"><summary>Recent recitations</summary>${hist[me.sid].slice(0, 8).map(r => `<div class="award"><div class="grow"><b>${SES[r.session]}</b>, ${r.from_page === r.to_page ? 'page ' + pn(r.from_page) : `pages ${pn(r.from_page)} to ${pn(r.to_page)}`}<br><span class="muted">${esc(r.lesson_date)}: ${r.mistakes} mistakes, ${r.atkan} stops${r.heard_role === 'principal' ? '. Heard by the principal' : ''}</span></div>${mayChange(r) ? `<button class="sm dang" data-m="del" data-id="${esc(r.id)}">Remove</button>` : ''}</div>`).join('')}</details>` : ''}`;
   fit(); zoomButtons(); $('#mzPages').scrollLeft = side;
   if (typeof wasTop === 'number' && pageEl(p)) scrollBy({ top: pageEl(p).getBoundingClientRect().top - wasTop, behavior: 'instant' });
 }
@@ -244,7 +247,7 @@ function inkTap(w){
 }
 /* where this student stopped last time, for each kind of lesson */
 function lastPages(sid, p){
-  const at = Object.keys(SES).map(v => [v, (hist[sid] || []).find(r => r.session === v)?.to_page]).filter(x => x[1] && x[1] !== p);
+  const at = ['sabaq', 'sabqi', 'manzil'].map(v => [v, (hist[sid] || []).find(r => r.session === v)?.to_page]).filter(x => x[1] && x[1] !== p);
   return at.length ? `<div class="chips" style="flex-basis:100%">${at.map(([v, n]) => `<button class="chip" data-m="page" data-p="${n}">Last ${v}: page ${pn(n)}</button>`).join('')}</div>` : '';
 }
 
@@ -287,6 +290,7 @@ addEventListener('hashchange', () => { if (S?.lis && location.hash !== '#q-' + S
 /* press and hold: choose mistake, stop or tajweed. Works on this recitation, or on an earlier mark */
 function markMenu(k){
   const old = !S.rec && weak(S.sid)[k]; if (!S.rec && !old) return;
+  if (old && !mayChange(old)) { toast('The principal marked this word, so only the principal can change it.'); return; }
   const p = +document.querySelector(`.qw[data-w="${k}"]`).closest('.mzpage').dataset.p;
   const c = old || S.rec.marks[k] || {}, text = [...document.querySelectorAll(`.qw[data-w="${k}"]`)].map(x => x.textContent).join('');
   dlg.innerHTML = `<form method="dialog"><h3 class="mkw" dir="rtl" lang="ar">${esc(text)}</h3><div class="full mkb">${Object.entries(KIND).map(([v, t]) => `<button type="button" class="m-${v} ${c.kind === v ? 'cur' : ''}" data-k="${v}">${c.kind === v ? '✓ ' : ''}${t}</button>`).join('')}</div>
@@ -313,18 +317,21 @@ function listen(sid, ses, page, ret){
 function finishDialog(){
   const r = S.rec;
   dlg.innerHTML = `<form method="dialog"><h3>Finish ${SES[r.session]}</h3><label>First page heard<input name="a" type="number" min="1" max="${pn(meta.pages)}" value="${pn(r.from)}"></label><label>Last page heard<input name="b" type="number" min="1" max="${pn(meta.pages)}" value="${pn(r.to)}"></label>
-   <p class="full muted" style="margin:0">Only pages really heard should be counted, because clean pages clear old marks. The marks are added to today's lesson.</p><p class="err full" id="ferr"></p><div class="acts"><button type="button" id="fcan">Go back</button><button class="pri">Save</button></div></form>`;
-  const f = dlg.querySelector('form'); $('#fcan').onclick = () => dlg.close();
+   ${canTest() ? `<div class="full gpick" role="group" aria-label="How well"><span>How well?</span><div>${[1, 2, 3, 4].map(n => `<button type="button" class="chip" data-g="${n}" aria-pressed="false">${GRADE[n]}</button>`).join('')}</div></div>` : ''}
+   <p class="full muted" style="margin:0">Only count pages really heard, because clean pages clear old marks. ${r.session === 'test' ? "A test has its own result and does not change today's lesson." : "This is added to today's lesson."}${isP() ? ' Parents will see that the principal listened.' : ''}</p><p class="err full" id="ferr"></p><div class="acts"><button type="button" id="fcan">Go back</button><button class="pri">Save</button></div></form>`;
+  const f = dlg.querySelector('form'); let grade = null; $('#fcan').onclick = () => dlg.close();
+  f.onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; grade = +b.dataset.g; f.querySelectorAll('[data-g]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); };
   f.onsubmit = e => { e.preventDefault(); const a = +f.a.value - pn(0), b = +f.b.value - pn(0), ms = Object.entries(r.marks);
     if (!(a >= 1 && b >= a && b <= meta.pages)) { $('#ferr').textContent = 'Check the page numbers.'; return; }
     if (ms.some(([, m]) => m.page < a || m.page > b)) { $('#ferr').textContent = 'A marked word is on a page outside this range.'; return; }
-    const row = { id: r.id, student_id: S.sid, lesson_date: r.date, session: r.session, from_page: a, to_page: b, heard_at: r.at,
+    if (canTest() && !grade) { $('#ferr').textContent = 'Choose how well it went.'; return; }
+    const row = { id: r.id, student_id: S.sid, grade, ...(['sabqi', 'manzil'].includes(r.session) ? { portion: portionOf(a, b) } : {}), lesson_date: r.date, session: r.session, from_page: a, to_page: b, heard_at: r.at,
       marks: ms.map(([k, m]) => { const [surah, ayah, word] = k.split(':').map(Number); return { surah, ayah, word, page: m.page, kind: m.kind, note: m.note }; }) };
     if (!store.set(qKey(), [...(store.get(qKey()) || []), row])) { $('#ferr').textContent = 'This phone is out of storage, so it could not be saved.'; return; }
     dlg.close(); S.rec = null; store.set(dKey(S.sid), null); draw();
     if (!navigator.onLine) toast('No internet. Saved on this phone and sent when it returns.');
     const ret = S.ret; S.ret = '';
-    flush().then(() => { if (!waiting()) toast('Recitation saved'); if (!$('#mz')) return; if (ret) location.hash = ret; else mount(); }); };
+    flush().then(() => { if (!waiting()) toast(isP() ? 'Saved as heard by the principal' : r.session === 'test' ? 'Test saved' : 'Recitation saved'); if (!$('#mz')) return; if (ret) location.hash = ret; else mount(); }); };
   dlg.showModal();
 }
 
@@ -535,7 +542,9 @@ function lay(p){
   if (lays[p] === undefined) { lays[p] = null; getMeta().then(() => getPage(p)).then(ls => { lays[p] = ls.map(l => { const ws = (l.w || []).filter(w => !w[2]), len = ws.map(w => w[1].replace(/\p{M}/gu, '').length + 1), all = len.reduce((a, b) => a + b, 0) || 1; let at = 0; return ws.map((w, i) => { const o = [w[0], at / all, len[i] / all]; at += len[i]; return o; }); }); rerender(); }, () => {}); }
   return lays[p];
 }
-return { view, mount, card, place, lay, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, listen, half, queued: () => (store.get(qKey()) || []).filter(r => r.marks), loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
+/* first and last page of a para */
+async function paraPages(n){ await getMeta(); return [meta.para[n - 1], (meta.para[n] || meta.pages + 1) - 1]; }
+return { paraPages, view, mount, card, place, lay, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, listen, half, queued: () => (store.get(qKey()) || []).filter(r => r.marks), loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
   ayahName: (s, a) => +s > 1 ? `${SURAH[s - 1]}, ayah ${a}` : +a === 1 ? 'Al-Fatihah, Bismillah' : `Al-Fatihah, ayah ${a - 1}`, // as the print numbers them
   reset: () => { lisClose(); S = null; hist = {}; tests = {}; } };
 };

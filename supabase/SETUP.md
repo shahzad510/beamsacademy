@@ -21,7 +21,8 @@
 13. Same again with `migrations/0012_edit_announcements.sql` (lets the principal edit an announcement).
 14. Same again with `migrations/0013_award_note.sql` (a personal line from the teacher on an award).
 15. Same again with `migrations/0014_pictures_reminders_notices.sql` (pictures of students and teachers, fee reminders, decorated announcements, the principal's awards).
-16. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
+16. Same again with `migrations/0015_principal_listens.sql` (the principal can listen to any student, tests, and who listened is shown in the progress).
+17. Optional, to see the app full of sample data: run `seed/demo_data.sql`. Everything it adds shows a **Demo** tag. Remove it all with `seed/remove_demo_data.sql`; real records are never touched.
 
 ## 3. Add the login function (student and teacher usernames)
 Whenever this file changes, open the function, press **Code**, replace everything with the new file, and press **Deploy** again.
