@@ -72,8 +72,10 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
   }
   function view(){
     if (!A.ready) return `<div class="bar"><h2 class="grow">Announcements</h2></div><div class="empty"><h3>Announcements could not be loaded</h3><p>If this is the first time, run the script <b>0009_announcements.sql</b> in Supabase, SQL Editor. Then refresh this page.</p></div>`;
+    const tab = NT.groups.some(g => g[0] === ui().annTab) ? ui().annTab : NT.groups[0][0];
     return `<div class="bar"><h2 class="grow">Announcements</h2></div>
-    <div class="ngal"><button type="button" data-ann="new"><span class="nmini nplain" aria-hidden="true"><i></i><i></i><i></i></span><b>Plain message</b></button>${A.deco ? Object.entries(NT.designs).map(([k, x]) => `<button type="button" data-ann="deco" data-v="${k}">${NT.tile(k)}<b>${x.name}</b></button>`).join('') : ''}</div>
+    ${A.deco ? `<div class="seg ntabs" role="group" aria-label="Kind of announcement">${NT.groups.map(([g, t]) => `<button type="button" class="${g === tab ? 'on' : ''}" aria-pressed="${g === tab}" data-ann="tab" data-v="${g}">${t}</button>`).join('')}</div>` : ''}
+    <div class="ngal">${A.deco ? Object.entries(NT.designs).filter(([, x]) => x.g === tab).map(([k, x]) => `<button type="button" data-ann="deco" data-v="${k}">${NT.tile(k)}<b>${x.name}</b></button>`).join('') : ''}<button type="button" data-ann="new"><span class="nmini nplain" aria-hidden="true"><i></i><i></i><i></i></span><b>Plain message</b></button></div>
     ${A.deco ? '' : '<p class="muted">For decorated announcements, first run the script <b>0014</b> in Supabase, SQL Editor. Then refresh this page.</p>'}
     ${A.rows.length && !canEdit(A.rows[0]) ? '<p class="muted">To edit announcements, first run the script <b>0012_edit_announcements.sql</b> in Supabase, SQL Editor. Then refresh this page.</p>' : ''}
     <h3 class="sec">Sent</h3>
@@ -113,25 +115,39 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
     for (const s of D.students) for (const w of (s.name || '').split(/\s+/)) if (w.length > 2 && has(w)) return { word: w };
     return null;
   }
+  const iso = /^\d{4}-\d\d-\d\d$/, plus = (ds, n) => { const [y, m, d] = ds.split('-').map(Number); return ymd(new Date(y, m - 1, d + n)); };
+  const yearly = md => { const t = today(), y = +t.slice(0, 4); return `${y}-${md}` >= t ? `${y}-${md}` : `${y + 1}-${md}`; };
+  // the first day after the holidays that is not a weekly off day or another holiday
+  function nextClass(last){ let d = plus(last, 1); for (let i = 0; i < 60; i++, d = plus(d, 1)) { const [y, m, dd] = d.split('-').map(Number); if (!D.off.includes(new Date(y, m - 1, dd).getDay()) && !D.holidays.some(h => h.holiday_date === d)) return d; } return ''; }
+  const daysOff = x => { const out = []; if (iso.test(x.date || '')) for (let d = x.date, z = iso.test(x.until || '') && x.until > x.date ? x.until : x.date; d <= z && out.length < 120; d = plus(d, 1)) out.push(d); return out; };
+  // the calendar: these days do not count as missed classes. Days of the older version of this announcement are taken out first.
+  async function calendar(name, x, oldName, oldX){
+    const was = oldX ? daysOff(oldX).filter(d => !daysOff(x).includes(d)) : []; if (was.length) await q(sb.from('holidays').delete().in('holiday_date', was).eq('name', oldName), 'Saving the calendar');
+    const add = daysOff(x).filter(d => !D.holidays.some(h => h.holiday_date === d)); if (add.length) await q(sb.from('holidays').upsert(add.map(d => ({ holiday_date: d, name })), { onConflict: 'holiday_date', ignoreDuplicates: true }), 'Saving the calendar');
+  }
   function deco(k, old, start = {}){
-    const X = NT.designs[k], d0 = old?.details || start, pickTo = old ? AUDIENCES.find(a => a[3] === sentTo(old))?.[0] : X.to;
-    const ask = n => { const [label, type, a, max] = NT.asks[n], v = d0[n] ?? ''; return type === 'select' ? select(n, label, a, v) : type === 'lines' ? `<label class="full">${label}<textarea name="${n}" rows="3" maxlength="${max}" dir="auto" placeholder="${esc(a)}">${esc(v)}</textarea></label>` : field(n, label, v, type); };
+    const X = NT.designs[k], off = X.g === 'holiday', first = off && !old && X.on ? yearly(X.on) : '', d0 = old?.details || (first ? { date: first, back: nextClass(first), ...start } : start), pickTo = old ? AUDIENCES.find(a => a[3] === sentTo(old))?.[0] : X.to;
+    const ask = n => { const [lab, type, a, max] = NT.asks[n], label = off && n === 'date' ? 'First day off' : lab, v = d0[n] ?? ''; return type === 'select' ? select(n, label, a, v) : type === 'lines' ? `<label class="full">${label}<textarea name="${n}" rows="3" maxlength="${max}" dir="auto" placeholder="${esc(a)}">${esc(v)}</textarea></label>` : field(n, label, v, type); };
     open(`<h3>${old ? 'Edit' : X.name}</h3>${k === 'support' ? '<p class="full nsafe">Families see only the amount and your words. Please do not write who the student is.</p>' : ''}
      <div class="full npre" id="npre" aria-label="How it will look"></div>
-     ${X.ask.map(ask).join('')}
+     ${X.moon ? '<p class="full muted" style="margin:0">These days depend on the moon. Choose them when they are announced.</p>' : ''}${X.ask.map(ask).join('')}
+     ${off ? '<label class="chk full"><input type="checkbox" name="cal" checked>Put these days in the calendar too, so they do not count as missed classes</label>' : ''}
      ${field('title', 'Title', old ? old.title : start.title || X.title, 'text', 'full')}<label class="full">Message<textarea name="message" rows="4" maxlength="3000" dir="auto">${esc(old ? old.message : X.message)}</textarea></label>
      ${select('to', 'Send to', [['', 'Choose who gets it'], ...AUDIENCES.map(([v, t]) => [v, t])], pickTo, 'full')}`,
      async d => { clean(d); const to = AUDIENCES.find(a => a[0] === d.to);
        if (!d.message) return 'Please write the message.'; if (!to) return 'Please choose who gets it.'; if (k === 'support' && !NT.amount(d.need)) return 'Please write the amount needed.'; if (k === 'donate' && !NT.lines(d.items).length) return 'Please write what is needed.';
+       if (off && !d.date) return 'Please choose the first day off.'; if (off && d.until && d.until < d.date) return 'The last day off is before the first one.'; if (off && d.until && d.until > plus(d.date, 119)) return 'Please check the last day off. It is more than four months away.';
+       if (off && d.back && d.back <= (d.until || d.date)) return 'Classes can only start again after the last day off.';
        if (k === 'support') { const n = named([d.title, d.message, d.need, d.got].filter(Boolean).join(' ')); if (n?.full) return `The text has the name “${n.full}”. Please take it out, so nobody knows who the student is.`;
          if (n && sure !== n.word) { sure = n.word; return `“${n.word}” is also a student's name. If it is not about a student, press ${old ? 'Save' : 'Send'} again.`; } }
-       const row = { title: d.title, message: d.message, roles: to[2], design: k, details: read(d) };
-       if (old) { const done = await q(sb.from('announcements').update(row).eq('id', old.id).select('id'), 'Saving'); if (!done.length) return 'This announcement was deleted. Please send a new one.'; toast('Your changes are saved.'); return; }
-       await q(sb.from('announcements').insert(row), 'Sending'); toast(`Sent to ${to[3]}.`); });
+       const row = { title: d.title, message: d.message, roles: to[2], design: k, details: read(d) }, cal = () => off && d.cal ? calendar(d.title || X.name, d, old?.title || X.name, old && d0) : null;
+       if (old) { const done = await q(sb.from('announcements').update(row).eq('id', old.id).select('id'), 'Saving'); if (!done.length) return 'This announcement was deleted. Please send a new one.'; await cal(); toast('Your changes are saved.'); return; }
+       await q(sb.from('announcements').insert(row), 'Sending'); await cal(); toast(`Sent to ${to[3]}.`); });
     let sure = ''; const f = dlg.querySelector('form'), read = d => { const o = {}; for (const n of X.ask) if (d[n]) o[n] = d[n]; if (d0.medal) o.medal = d0.medal; if (d0.closed) o.closed = true; return o; };
     const t = f.title; t.maxLength = 120; t.dir = 'auto'; for (const n of X.ask) { const el = f.elements[n], [, type, a, max] = NT.asks[n]; if (type === 'text') { el.placeholder = a; el.maxLength = max; el.dir = 'auto'; } }
     const show = () => { const d = clean(Object.fromEntries(new FormData(f))); $('#npre').innerHTML = NT.card({ design: k, title: d.title, message: d.message || '', details: read(d) }, X.help && !d0.closed ? `<span class="nhelp">${X.help}</span>` : ''); };
-    f.addEventListener('input', show); show(); if (!old) $('#fsave').textContent = 'Send'; document.activeElement?.blur(); dlg.scrollTop = 0;
+    let own = !!old; // the day classes start again follows the days off, until it is changed by hand
+    f.addEventListener('input', e => { if (off) { if (e.target.name === 'back') own = true; else if (!own && ['date', 'until'].includes(e.target.name) && f.date.value) f.back.value = nextClass(f.until.value > f.date.value ? f.until.value : f.date.value); } show(); }); show(); if (!old) $('#fsave').textContent = 'Send'; document.activeElement?.blur(); dlg.scrollTop = 0;
   }
   /* from an award: congratulate the student with the words already filled in */
   const compose = (k, x) => deco(k, null, { names: x.names, medal: x.title });
@@ -151,13 +167,14 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
     if (a === 'help' && R) { helpForm(R); return; }
     if (a === 'unhelp' && R) { b.disabled = true; await q(sb.from('announcement_offers').delete().eq('announcement_id', R.id).eq('profile_id', me().id), 'Saving'); await refresh(); return; }
     if (!isP()) return;
+    if (a === 'tab') { setUi('annTab', b.dataset.v); render(); return; }
     if (a === 'deco') { deco(b.dataset.v); return; }
     if (a === 'close' && R) { b.disabled = true; await q(sb.from('announcements').update({ details: { ...R.details, closed: true } }).eq('id', R.id), 'Saving'); toast('Everyone will see that the goal is reached.'); await refresh(); return; }
     if (a === 'new') { form(); return; }
     if (a === 'edit') { const r = A.rows.find(x => x.id === b.dataset.id); if (r) NT.has(r.design) ? deco(r.design, r) : form(r); return; }
     if (a === 'del') {
       if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to delete'; return; }
-      await q(sb.from('announcements').delete().eq('id', b.dataset.id), 'Deleting'); toast('Deleted. Nobody can see it any more.'); await refresh();
+      await q(sb.from('announcements').delete().eq('id', b.dataset.id), 'Deleting'); toast(NT.designs[R?.design]?.g === 'holiday' ? 'Deleted. The days stay in the calendar until you remove them there.' : 'Deleted. Nobody can see it any more.'); await refresh();
     }
   }
   return { load, reset, home, view, button, click, designs: () => A.deco, compose };

@@ -112,6 +112,7 @@ async function mount(){
     await loadHist(me.sid).catch(() => { hist[me.sid] = hist[me.sid] || []; if ($('#mzMsg')) toast('Earlier marks could not be loaded.'); });
     if (S !== me || !$('#mz')) return;
     if (!me.page) me.page = (store.get(lastKey()) || {})[me.sid] || startPage(me.sid, 'sabaq');
+    if (me.begin) { const ses = me.begin; me.begin = ''; if (!me.rec) startRec(ses); }
     await draw(); if (me.jumped) { me.jumped = false; main.querySelector('.qw.hit')?.scrollIntoView({ block: 'center' }); }
   } catch (e) { const m = $('#mz'); if (m && S === me) m.innerHTML = `<div class="empty">${esc(e.message)}<p><button data-m="retry">Try again</button></p></div>`; }
 }
@@ -151,7 +152,7 @@ async function draw(){
   const here = Object.values(wk).filter(m => m.page === p);
   const side = $('#mzPages') && pageEl(p) ? $('#mzPages').scrollLeft : 0; // a mark must not move a zoomed page
   $('#mz').innerHTML = `
-  <div class="mzbar"><a href="#${me.hit.size && me.back ? esc(me.back) : esc(backTo(me.sid))}">← ${me.hit.size && me.back ? 'Marked words' : first}</a>
+  <div class="mzbar"><a href="#${me.hit.size && me.back ? esc(me.back) : esc(me.ret || backTo(me.sid))}">← ${me.hit.size && me.back ? 'Marked words' : me.ret ? 'Register' : first}</a>
    <button data-m="goto">Go to</button><button data-m="find">Search</button>
    </div>
   <div class="mzopt"><button class="sm ${me.auto ? 'on' : ''}" data-m="auto">Auto scroll</button>${rec ? '' : `<button class="sm ${me.lis ? 'on' : ''}" data-m="listen">Listen</button>`}<button class="sm" data-m="zoom" data-z="-1" aria-label="Make the page smaller">A−</button><button class="sm" data-m="zoom" data-z="1" aria-label="Make the page bigger">A+</button>${meta.tarjama ? `<button class="sm ${tarOn ? 'on' : ''}" data-m="tar">Word by word tarjama</button>` : ''}</div>
@@ -300,6 +301,15 @@ function markMenu(k){
     dlg.close(); const sid = S.sid; delete hist[sid]; await afterSave([sid]); mount(); };
   dlg.showModal();
 }
+function startRec(ses){ lisClose(); S.rec = { id: crypto.randomUUID(), session: ses, date: today(), at: new Date().toISOString(), from: S.page, to: S.page, marks: {} }; keep(); draw(); if (pen !== 'off') toast('Touch a word to mark it, or slide along a line'); }
+/* From the register: open the Quran and start to listen at once. One that was not finished is opened again instead. ret: where to go after Finish. */
+const half = sid => canMark() && store.get(dKey(sid))?.session || '';
+function listen(sid, ses, page, ret){
+  view(sid); S.ret = ret; S.auto = null; const old = S.rec;
+  if (old) { S.page = old.to; if (old.session !== ses) toast(`${SES[old.session]} is not finished yet. Finish it first.`); }
+  else { S.page = page || 0; S.begin = ses; }
+  location.hash = 'q-' + sid;
+}
 function finishDialog(){
   const r = S.rec;
   dlg.innerHTML = `<form method="dialog"><h3>Finish ${SES[r.session]}</h3><label>First page heard<input name="a" type="number" min="1" max="${pn(meta.pages)}" value="${pn(r.from)}"></label><label>Last page heard<input name="b" type="number" min="1" max="${pn(meta.pages)}" value="${pn(r.to)}"></label>
@@ -313,7 +323,8 @@ function finishDialog(){
     if (!store.set(qKey(), [...(store.get(qKey()) || []), row])) { $('#ferr').textContent = 'This phone is out of storage, so it could not be saved.'; return; }
     dlg.close(); S.rec = null; store.set(dKey(S.sid), null); draw();
     if (!navigator.onLine) toast('No internet. Saved on this phone and sent when it returns.');
-    flush().then(() => { if (!waiting()) toast('Recitation saved'); if ($('#mz')) mount(); }); };
+    const ret = S.ret; S.ret = '';
+    flush().then(() => { if (!waiting()) toast('Recitation saved'); if (!$('#mz')) return; if (ret) location.hash = ret; else mount(); }); };
   dlg.showModal();
 }
 
@@ -443,7 +454,7 @@ main.addEventListener('click', async e => {
   if (S.lis && a === 'lplay') { if (S.lis.on) { lisPause(); lisShow(); } else if (au.src === audioUrl(S.lis.k) && au.currentTime && !au.ended) { S.lis.on = true; lisSound(); lisShow(); } else lisPlay(S.lis.k); }
   if (S.lis && (a === 'lnext' || a === 'lprev')) { const all = onPage(), k = all[all.indexOf(S.lis.k) + (a === 'lnext' ? 1 : -1)]; if (k) lisPlay(k); }
   if (a === 'retry') rerender(); if (a === 'finish') finishDialog(); if (a === 'flush') { await flush(); if ($('#mz')) mount(); }
-  if (a === 'start') { lisClose(); S.rec = { id: crypto.randomUUID(), session: b.dataset.v, date: today(), at: new Date().toISOString(), from: S.page, to: S.page, marks: {} }; keep(); draw(); if (pen !== 'off') toast('Touch a word to mark it, or slide along a line'); }
+  if (a === 'start') startRec(b.dataset.v);
   if (a === 'cancel') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to throw away these marks'; return; } S.rec = null; store.set(dKey(S.sid), null); draw(); }
   if (a === 'del') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again'; return; } const sid = S.sid, { error } = await sb.rpc('delete_recitation', { rid: b.dataset.id }); if (error) { toast('Could not remove: ' + error.message); return; } delete hist[sid]; await afterSave([sid]); mount(); }
 });
@@ -524,7 +535,7 @@ function lay(p){
   if (lays[p] === undefined) { lays[p] = null; getMeta().then(() => getPage(p)).then(ls => { lays[p] = ls.map(l => { const ws = (l.w || []).filter(w => !w[2]), len = ws.map(w => w[1].replace(/\p{M}/gu, '').length + 1), all = len.reduce((a, b) => a + b, 0) || 1; let at = 0; return ws.map((w, i) => { const o = [w[0], at / all, len[i] / all]; at += len[i]; return o; }); }); rerender(); }, () => {}); }
   return lays[p];
 }
-return { view, mount, card, place, lay, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
+return { view, mount, card, place, lay, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, listen, half, queued: () => (store.get(qKey()) || []).filter(r => r.marks), loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
   ayahName: (s, a) => +s > 1 ? `${SURAH[s - 1]}, ayah ${a}` : +a === 1 ? 'Al-Fatihah, Bismillah' : `Al-Fatihah, ayah ${a - 1}`, // as the print numbers them
   reset: () => { lisClose(); S = null; hist = {}; tests = {}; } };
 };

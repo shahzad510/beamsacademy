@@ -76,8 +76,9 @@ function portionDialog(sid, sess){
   if ($('#pSame')) $('#pSame').onclick = () => put(row.portions.sabaq);
   dlg.showModal();
 }
+/* The counts of mistakes, stops and tajweed are never sent from a form: they come from the words marked in the Quran (save_recitation). */
 const toRow = (sid, d) => ({ student_id:sid, lesson_date:d.date, sabaq_para:d.sabaqPara, sabaq:d.sabaq, lines:d.lines, sabaq_grade:d.sabaqGrade, sabqi:d.sabqi, sabqi_grade:d.sabqiGrade,
-  manzil:d.manzil, manzil_grade:d.manzilGrade, mistakes:d.mistakes, atkan:d.atkan, ...(d.tajweed != null ? { tajweed:d.tajweed } : {}), revision:d.revision, calligraphy:d.calligraphy, calligraphy_note:d.callNote, remarks:d.remarks,
+  manzil:d.manzil, manzil_grade:d.manzilGrade, ...(d.counts || {}), revision:d.revision, calligraphy:d.calligraphy, calligraphy_note:d.callNote, remarks:d.remarks,
   status:d.status || 'present', ...(d.portions && Object.keys(d.portions).length ? { portions:d.portions } : {}), tarjama:d.tarjama, tarjama_grade:d.tarjamaGrade, writing_done:d.writingDone, writing_grade:d.writingGrade });
 
 async function q(p, what){ const { data, error } = await p; if (error) { toast((what||'Something went wrong')+': '+error.message); throw error; } return data; }
@@ -565,7 +566,7 @@ function marksFor(sid){
     sb.from('recitations').select('lesson_date,session,word_marks(surah,ayah,word,page,kind)').eq('student_id', sid).gte('lesson_date', since).then(({ data, error }) => {
       if (error) { MK[sid].busy = false; MK[sid].failed = true; return; }
       const list = (data || []).flatMap(r => (r.word_marks || []).map(m => ({ ...m, date: r.lesson_date, session: r.session })));
-      MK[sid] = { list, busy: false }; render(); }, () => { MK[sid].busy = false; });
+      MK[sid] = { list, busy: false, heard: new Set((data || []).filter(r => r.session === 'sabaq').map(r => r.lesson_date)) }; render(); }, () => { MK[sid].busy = false; });
   }
   return MK[sid].list;
 }
@@ -868,6 +869,7 @@ function vRegister(){
       sb.from('lessons').select('student_id,sabaq_para,lesson_date').in('student_id', kids.map(k => k.id)).lt('lesson_date', date).not('sabaq_para','is',null).order('lesson_date', { ascending:false }).limit(kids.length * 8),
       sb.from('daily_notes').select('student_id,note').in('student_id', kids.map(k => k.id)).eq('note_date', date),
       sb.from('lessons').select('student_id,portions,lesson_date').in('student_id', kids.map(k => k.id)).lt('lesson_date', date).not('portions','is',null).order('lesson_date', { ascending:false }).limit(kids.length * 8),
+      loadHeard(kids.map(k => k.id), date),
     ]).then(([a, b, nt, pp]) => {
       REG.prev = {}; for (const x of pp.data || []) (REG.prev[x.student_id] = REG.prev[x.student_id] || []).push(x.portions);
       REG.rows = {}; REG.dirty = new Set(); REG.notes = {}; REG.noteDirty = new Set(); REG.key = key; REG.loading = false;
@@ -886,22 +888,42 @@ function vRegister(){
   <div class="regw"><div class="rlist" role="group" aria-label="Students">${kids.map(y => { const z = REG.rows[y.id] || {}, s = z.status || 'present'; return `<button type="button" data-regsid="${esc(y.id)}" class="${y.id === k.id ? 'on' : ''}" ${y.id === k.id ? 'aria-current="true"' : ''}>${av(y.name, y.photo)}<span class="rn"><b>${esc(y.name.split(' ')[0])}<span> ${esc(y.name.split(' ').slice(1).join(' '))}</span></b>${s !== 'present' ? `<small>${DAY[s]}</small>` : `<span class="rd" title="${ACT.filter(([a]) => didAct(z, a)).length} of 5 parts filled in">${ACT.map(([a]) => `<i class="k-${a} ${didAct(z, a) ? 'd' : ''}"></i>`).join('')}</span>`}</span>${REG.dirty.has(y.id) || REG.noteDirty.has(y.id) ? '<em class="un" title="Not saved yet"></em>' : z.id ? `<em class="sv" title="Saved">${pic.ic('tick')}</em>` : ''}</button>`; }).join('')}</div>
   <div class="card regc"><div class="regh">${av(k.name, k.photo)}<div class="rwho"><b>${esc(k.name)}${demoTag(k)}</b></div>
     <div class="ratt" role="group" aria-label="Attendance">${[['present', 'Present', 'tick'], ['leave', 'Leave', 'hand'], ['absent', 'Absent', 'cross']].map(([v, t, i]) => `<button type="button" class="${v} ${st === v ? 'on' : ''}" aria-pressed="${st === v}" data-reg="${id}" data-k="status" data-v="${v}">${pic.ic(i)}${t}</button>`).join('')}</div></div>
-   ${st === 'present' ? `<div class="rparts"><p class="rhd" aria-hidden="true"><span>Weak</span><span>Excellent</span></p>${['sabqi', 'sabaq', 'manzil', 'tarjama', 'cal'].map(a => regPart(k.id, x, a)).join('')}</div>
-   <div class="rslips">${[['mistakes', 'Mistakes', 'mistake'], ['atkan', 'Stops (atkan)', 'atkan'], ['tajweed', 'Tajweed', 'tajweed']].map(([f, t, p]) => `<div class="pen-${p}"><span>${t}</span><div><button type="button" data-step="${id}" data-f="${f}" data-d="-1" aria-label="${t}: one less">−</button><input type="number" min="0" inputmode="numeric" placeholder="0" value="${esc(x[f] ?? '')}" data-regin="${id}" data-k="${f}" aria-label="${t}"><button type="button" data-step="${id}" data-f="${f}" data-d="1" aria-label="${t}: one more">+</button></div></div>`).join('')}</div>` : `<p class="raway">${st === 'leave' ? 'On leave. It does not count against the student.' : 'Absent. Nothing else to fill in.'}</p>`}
+   ${st === 'present' ? `<div class="rparts">${ACT.map(([a]) => regPart(k.id, x, a, date)).join('')}</div>${heardTotals(k.id)}` : `<p class="raway">${st === 'leave' ? 'On leave. It does not count against the student.' : 'Absent. Nothing else to fill in.'}</p>`}
    ${REG.notes[k.id] || REG.noteOpen === k.id ? `<label class="regnote">Note for parents <span class="muted">(students don't see it)</span><input type="text" id="regNote" maxlength="2000" placeholder="How was today?" value="${esc(REG.notes[k.id] || '')}" data-regnote="${id}"></label>` : `<button type="button" class="link rnote" data-regnoteopen="${id}">Add a note for parents</button>`}</div></div>
   <div class="savebar"><span class="rprog"><b>${filled}<small> of ${kids.length}</small></b><span class="track"><i style="width:${filled / kids.length * 100}%"></i></span></span>${next ? `<button type="button" data-regsid="${esc(next.id)}">Next: ${esc(next.name.split(' ')[0])}</button>` : ''}<button class="pri" id="regSave" ${n ? '' : 'disabled'}>${regSaveText()}</button></div>`;
 }
 const regSaveText = () => regCount() ? `Save ${plural(regCount(), 'student')}` : 'Save';
 const regPick = (cl, cid, date) => `<select id="regClass" aria-label="Class">${cl.map(c => `<option value="${esc(c.id)}" ${c.id === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><input id="regDate" type="date" value="${esc(date)}" max="${today()}" aria-label="Date">`;
+/* What was heard on the Quran on the day of the register, with the marks of the three pens. The register only shows them. */
+const PENS = [['mistake', 'Mistakes', 'mistake', 'mistakes'], ['atkan', 'Stops (atkan)', 'stop', 'stops'], ['tajweed', 'Tajweed', 'tajweed', 'tajweed']];
+async function loadHeard(ids, date){
+  REG.heard = {}; if (!quranOn() || !ids.length) return;
+  const { data } = await sb.from('recitations').select('id,student_id,session,from_page,to_page,word_marks(kind)').in('student_id', ids).eq('lesson_date', date).then(r => r, () => ({}));
+  const got = (data || []).map(r => ({ ...r, marks: r.word_marks || [] })), late = (mz.queued?.() || []).filter(r => r.lesson_date === date && ids.includes(r.student_id) && !got.some(g => g.id === r.id));
+  for (const r of [...got, ...late]) (REG.heard[r.student_id] = REG.heard[r.student_id] || []).push(r);
+}
+const heardIn = (sid, a) => (REG.heard?.[sid] || []).filter(r => !a || r.session === a);
+const kindsOf = rs => Object.fromEntries(PENS.map(([k]) => [k, rs.reduce((n, r) => n + r.marks.filter(m => m.kind === k).length, 0)]));
+function heardTotals(sid){
+  if (!quranOn()) return ''; const rs = heardIn(sid), n = kindsOf(rs);
+  if (!rs.length) return `<p class="rnone">${pic.ic('sabaq')}<span>Mistakes, stops and tajweed appear here when ${isT() ? 'you mark' : 'the teacher marks'} them on the Quran.</span></p>`;
+  return `<div class="rtot"><h3>Marked on the Quran</h3><div>${PENS.map(([k, name]) => { const body = `<b>${n[k]}</b><span>${name}</span>`; return n[k] ? `<button type="button" class="pen-${k}" data-words="${k}" data-sid="${esc(sid)}">${body}<em>See the words ›</em></button>` : `<div class="pen-${k}">${body}</div>`; }).join('')}</div></div>`;
+}
+/* the button that opens the Quran with the pens, and what was marked there */
+function regHeard(sid, x, a, date){
+  if (!quranOn() || !['sabaq', 'sabqi', 'manzil'].includes(a)) return '';
+  const rs = heardIn(sid, a), n = kindsOf(rs), some = PENS.filter(([k]) => n[k]), pn = p => mz.pageNo?.(p) ?? p, a1 = Math.min(...rs.map(r => r.from_page)), b1 = Math.max(...rs.map(r => r.to_page)), can = isT() && date === today(), half = can && mz.half?.(sid) === a;
+  return `<div class="rh">${rs.length ? `<p class="rheard"><small>Heard, page ${pn(a1)}${b1 > a1 ? ` to ${pn(b1)}` : ''}</small>${some.length ? some.map(([k, , one, many]) => `<span class="pen-${k}"><i></i>${n[k]} ${n[k] === 1 ? one : many}</span>`).join('') : '<span>No mistakes</span>'}</p>` : ''}${can ? `<button type="button" class="rlis ${rs.length && !half ? 'again' : ''}" data-listen="${esc(sid)}" data-sess="${a}">${half ? 'Continue listening' : rs.length ? 'Listen again' : 'Listen on the Quran'}</button>` : ''}</div>`;
+}
 /* one part of the lesson: what was heard, and four steps to tap for how well. A second tap on the same step clears it. */
-function regPart(sid, x, a){
+function regPart(sid, x, a, date){
   const [, name, , key] = ACT.find(y => y[0] === a), g = gOf(x, a), id = esc(sid), cal = a === 'cal', short = t => (t || '').split(' · ')[0], v = !cal && short(plab(x, a)), sg = !cal && !v && PT.ready() && suggest(REG.prev?.[sid] || [], x.portions || {})[a];
   const where = cal ? `<button type="button" class="pbtn ${x.writingDone === false ? 'set' : ''}" aria-pressed="${x.writingDone === false}" data-reg="${id}" data-k="writingDone" data-v="false">${x.writingDone === false ? 'Not done today' : 'Mark as not done'}</button>`
     : PT.ready() ? `<button type="button" class="pbtn ${v ? 'set' : ''}" data-pick="${id}" data-sess="${a}">${v ? esc(v) : sg && PT.ok(sg) ? `Next: ${esc(short(PT.label(sg)))}` : 'Add ayat'}</button>` : '';
-  return `<div class="f k-${a}">${chip(a)}<div class="pn"><b>${name}</b>${where}${a === 'sabaq' ? `<span class="rmini"><select data-regin="${id}" data-k="sabaqPara" aria-label="Para"><option value="">Para</option>${Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}" ${+x.sabaqPara === i + 1 ? 'selected' : ''}>Para ${i + 1}</option>`).join('')}</select><label><input type="number" min="0" inputmode="numeric" placeholder="0" value="${esc(x.lines ?? '')}" data-regin="${id}" data-k="lines" aria-label="New lines">lines</label></span>` : ''}</div>
-   <span class="gw ${g === 1 ? 'weak' : ''}">${g ? GR[g] : cal && x.writingDone ? 'Written' : ''}</span>
-   <div class="steps ${g === 1 ? 'low' : ''}" role="group" aria-label="${name}: how well">${[1, 2, 3, 4].map(n => `<button type="button" class="${g >= n ? 'on' : ''}" aria-pressed="${g === n}" data-reg="${id}" data-k="${key}" data-v="${n}" title="${GR[n]}" aria-label="${GR[n]}"><i></i></button>`).join('')}</div>
-   ${a === 'sabaq' ? paraWarn(x.sabaqPara, x.portions?.sabaq, x.sabaq, `data-usepara="${id}"`) : ''}</div>`;
+  return `<div class="f k-${a}"><div class="ph">${chip(a)}<b>${name}</b></div>
+   ${where}${a === 'sabaq' ? `<span class="rmini"><select data-regin="${id}" data-k="sabaqPara" aria-label="Para"><option value="">Para</option>${Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}" ${+x.sabaqPara === i + 1 ? 'selected' : ''}>Para ${i + 1}</option>`).join('')}</select><label><input type="number" min="0" inputmode="numeric" placeholder="0" value="${esc(x.lines ?? '')}" data-regin="${id}" data-k="lines" aria-label="New lines">lines</label></span>${paraWarn(x.sabaqPara, x.portions?.sabaq, x.sabaq, `data-usepara="${id}"`)}` : ''}
+   ${regHeard(sid, x, a, date)}
+   <div class="stw"><div class="steps ${g === 1 ? 'low' : ''}" role="group" aria-label="${name}: how well">${[1, 2, 3, 4].map(n => `<button type="button" class="${g >= n ? 'on' : ''}" aria-pressed="${g === n}" data-reg="${id}" data-k="${key}" data-v="${n}" title="${GR[n]}" aria-label="${GR[n]}"><i></i></button>`).join('')}</div><p>${g || (cal && x.writingDone) ? `<span class="gw ${g === 1 ? 'weak' : ''}">${g ? GR[g] : 'Written'}</span>` : '<span>Weak</span><span>Excellent</span>'}</p></div></div>`;
 }
 function regCount(){ return new Set([...REG.dirty, ...(REG.noteDirty || [])]).size; }
 async function saveRegister(){
@@ -963,7 +985,7 @@ const LEVELS = ['', 'Kiran', 'Chiragh', 'Aftab', 'Kohinoor'], LVMEAN = ['', 'Ray
 const isKoh = a => acad(a)?.level === KOH;
 const acad = a => { const i = (a.title || '').lastIndexOf(', '), l = LEVELS.indexOf((a.title || '').slice(i + 2)), n = (a.title || '').slice(0, i), x = l > 0 && !a.para && ACAD.find(y => y.name === n || y.was?.includes(n)); return x ? { ...x, level: l } : null; };
 /* excellent for one part of a lesson. For tajweed: the sabaq was read with no tajweed mistake. */
-const topDay = (id, x, k) => { if (k !== 'tajweed') return didAct(x, k) && (gOf(x, k) ?? 4) >= 3.5; if (!didAct(x, 'sabaq')) return false; if (x.tajweed != null) return +x.tajweed === 0; const m = marksFor(id).filter(y => y.date === x.date); return m.length > 0 && !m.some(y => y.kind === 'tajweed'); };
+const topDay = (id, x, k) => { if (k !== 'tajweed') return didAct(x, k) && (gOf(x, k) ?? 4) >= 3.5; if (!didAct(x, 'sabaq')) return false; if (x.tajweed != null) return +x.tajweed === 0; const m = marksFor(id).filter(y => y.date === x.date); return (m.length > 0 || !!MK[id]?.heard?.has(x.date)) && !m.some(y => y.kind === 'tajweed'); };
 /* a week or a month is excellent when 4 of every 5 class days were. Leave, holidays and days without a register
    do not count against the student. The days still to come count, so a level is only reached when it is certain. */
 function topSpan(id, r, k, from, to, least){
@@ -1198,8 +1220,7 @@ function recordForm(sid, date){
    <fieldset><legend>2. Sabaq (new lesson recited)</legend>${pk('sabaq')}${select('sabaqPara','Para',paraOpts,x.sabaqPara ?? last.sabaqPara)}${field('lines','Lines (filled in from the ayat if left empty)',x.lines,'number')}<div class="full" id="pWarn" hidden></div>${field('sabaq','Note (optional)',x.sabaq)}${select('sabaqGrade','How well',gradeOpts,x.sabaqGrade)}</fieldset>
    <fieldset><legend>3. Manzil (revision of older paras)</legend>${pk('manzil')}${field('manzil','Note (optional)',x.manzil)}${select('manzilGrade','How well',gradeOpts,x.manzilGrade)}</fieldset>
    <fieldset><legend>4. Tarjama (translation of the sabaq)</legend>${PT.ready() && !cur.tarjama ? `<label class="chk full"><input type="checkbox" name="tarSame" checked>Same ayat as today's sabaq</label>` : ''}${pk('tarjama')}${field('tarjama','Note (optional)',x.tarjama)}${select('tarjamaGrade','How well',gradeOpts,x.tarjamaGrade)}</fieldset>
-   <fieldset><legend>5. Writing the sabaq</legend>${select('writingDone','Written?',[['','—'],['true','Yes, written'],['false','Not done']],x.writingDone == null ? '' : String(x.writingDone))}${select('writingGrade','Neatness',gradeOpts,x.writingGrade)}</fieldset>
-   <fieldset><legend>Mistakes</legend>${field('mistakes','Mistakes',x.mistakes,'number')}${field('atkan','Stops (atkan)',x.atkan,'number')}${field('calligraphy','Calligraphy /10',x.calligraphy,'number')}</fieldset>
+   <fieldset><legend>5. Writing the sabaq</legend>${select('writingDone','Written?',[['','—'],['true','Yes, written'],['false','Not done']],x.writingDone == null ? '' : String(x.writingDone))}${select('writingGrade','Neatness',gradeOpts,x.writingGrade)}${field('calligraphy','Calligraphy /10',x.calligraphy,'number')}</fieldset>
    <label class="full">Remarks on the lesson <span class="muted">(the student can see these)</span><textarea name="remarks">${esc(x.remarks||'')}</textarea></label>
    <label class="full">Note for parents <span class="muted">(parents and principal only)</span><textarea name="pnote" maxlength="2000">${esc((D.notes[sid] || []).find(n => n.note_date === (x.date || today()))?.note || '')}</textarea></label>`,
    async (d, f) => { const pnote = d.pnote, tarSame = d.tarSame; delete d.pnote; delete d.tarSame; clean(d); if (!d.date) return 'Date is needed.';
@@ -1209,11 +1230,11 @@ function recordForm(sid, date){
        if (tarSame && po.sabaq) po.tarjama = po.sabaq;
        if (d.status && d.status !== 'present') { d.portions = {}; } else d.portions = po;
        if (PT.ok(po.sabaq)) { if (d.lines == null || d.lines === '') { const n = await PT.lines(po.sabaq); if (n != null) d.lines = n; } if (!d.sabaqPara) d.sabaqPara = PT.paraOf(PT.pageOf(po.sabaq.from)); } }
-     for (const k of ['sabaqPara','lines','sabaqGrade','sabqiGrade','manzilGrade','tarjamaGrade','writingGrade','mistakes','atkan','calligraphy']) d[k] = num(d[k]);
+     for (const k of ['sabaqPara','lines','sabaqGrade','sabqiGrade','manzilGrade','tarjamaGrade','writingGrade','calligraphy']) d[k] = num(d[k]);
      d.writingDone = d.writingDone == null ? null : d.writingDone === 'true';
      if (d.calligraphy != null) d.calligraphy = Math.min(10, d.calligraphy);
      d.revision = x.revision ?? null; d.callNote = x.callNote ?? null;
-     if (x.id && date !== d.date) await q(sb.from('lessons').delete().eq('id', x.id), 'Saving');
+     if (x.id && date !== d.date) { d.counts = { mistakes: x.mistakes ?? null, atkan: x.atkan ?? null, tajweed: x.tajweed ?? null }; await q(sb.from('lessons').delete().eq('id', x.id), 'Saving'); } // moved to another day: the counts go along
      await q(sb.from('lessons').upsert(toRow(sid, d), { onConflict: 'student_id,lesson_date' }), 'Saving lesson');
      const had = (D.notes[sid] || []).find(n => n.note_date === d.date); if ((pnote || '').trim() || had) await saveNote(sid, d.date, pnote); },
    x.id ? () => q(sb.from('lessons').delete().eq('id', x.id), 'Deleting') : null);
@@ -1324,7 +1345,8 @@ function render(){
 function confirmLeave(){ if (!regCount()) return true; const ok = window.confirm('You have register entries that are not saved. Leave without saving?'); if (ok) { REG.dirty = new Set(); REG.noteDirty = new Set(); REG.key = ''; } return ok; }
 let lastHash = location.hash;
 addEventListener('hashchange', () => {
-  if (lastHash === '#register' && location.hash !== '#register' && regCount() && !confirmLeave()) { history.replaceState(null, '', '#register'); return; }
+  const toQ = REG.toQ; REG.toQ = false;
+  if (!toQ && lastHash === '#register' && location.hash !== '#register' && regCount() && !confirmLeave()) { history.replaceState(null, '', '#register'); return; }
   lastHash = location.hash; if (location.hash.startsWith('#award-')) { showShared(location.hash.slice(7)); return; } render(); scrollTo(0,0); });
 $('#nav').addEventListener('click', e => { if (e.target.closest('#more')) $('#nav').classList.toggle('open'); else if (e.target.closest('a') || e.target === $('#nav')) $('#nav').classList.remove('open'); });
 addEventListener('click', e => { if (!e.target.closest('#nav')) $('#nav').classList.remove('open'); });
@@ -1342,7 +1364,9 @@ $('#main').addEventListener('click', async e => {
     row[k] = row[k] === v && k !== 'status' ? null : v;
     if (k === 'writingGrade') row.writingDone = row[k] == null ? null : true; if (k === 'writingDone' && v === false) row.writingGrade = null; // a grade means it was written
     REG.dirty.add(sid); render(); return; }
-  const stp = e.target.closest('[data-step]'); if (stp) { const row = REG.rows[stp.dataset.step]; const f = stp.dataset.f || 'mistakes'; row[f] = Math.max(0, (+row[f] || 0) + +stp.dataset.d); REG.dirty.add(stp.dataset.step); render(); return; }
+  const li = e.target.closest('[data-listen]'); if (li) { const sid = li.dataset.listen, a = li.dataset.sess, x = REG.rows[sid] || {}, po = x.portions?.[a], sg = !PT.ok(po) && PT.ready() ? suggest(REG.prev?.[sid] || [], x.portions || {})[a] : po;
+    li.disabled = true; REG.sid = sid; if (regCount()) await saveRegister(); // nothing typed so far is lost while the Quran is open
+    REG.toQ = true; mz.listen(sid, a, PT.ok(sg) ? PT.pageOf(sg.from) : 0, 'register'); return; }
   const up = e.target.closest('[data-usepara]'); if (up) { REG.rows[up.dataset.usepara].sabaqPara = +up.dataset.v; REG.dirty.add(up.dataset.usepara); render(); return; }
   if (e.target.closest('#regSave')) { saveRegister(); return; }
   const nt = e.target.closest('[data-net]'); if (nt) { share.send(nt.dataset.net, awShare(nt.dataset.id, nt.dataset.aid)); return; }
@@ -1395,11 +1419,8 @@ mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: () => isT(
   afterSave: async sids => {
     for (const sid of sids) { delete D.lessons[sid]; delete MK[sid]; }
     if (!REG.dirty.size) REG.key = '';
-    else { // keep unsaved register taps, but take the new mistake counts so saving can't undo them
-      const { data } = await sb.from('lessons').select('student_id,mistakes,atkan').in('student_id', sids).eq('lesson_date', REG.date || today());
-      for (const x of data || []) if (REG.rows[x.student_id]) Object.assign(REG.rows[x.student_id], { mistakes: x.mistakes, atkan: x.atkan });
-    }
-    await loadAll(); if (route.startsWith('w-')) render(); } });
+    else { const kids = Object.keys(REG.rows); await loadHeard(kids, REG.date || today()); } // keep taps that are not saved yet
+    await loadAll(); if (route.startsWith('w-') || route === 'register') render(); } });
 words = window.makeWords({ mz, $, esc, toast, today, nice, plural, stu, canMark: () => isT(), isP, isS, userId: () => me?.id, route: () => route, render: () => render(), backTo: sid => isS() ? 'me' : 's-' + sid });
 start();
 }

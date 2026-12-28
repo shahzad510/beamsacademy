@@ -31,21 +31,54 @@ const ART = {
   ramadan: () => svg(220, id => `<defs><linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#241447"/><stop offset=".6" stop-color="#6b3170"/><stop offset="1" stop-color="#e08a6a"/></linearGradient></defs><rect width="600" height="220" fill="url(#${id}g)"/>${moon(452, 66, 34, '#ffe3a3')}${twinkle('#ffe9c4', [70, 40, 6], [140, 82, 4], [220, 34, 5], [330, 24, 4], [380, 92, 4], [540, 40, 5], [520, 120, 4])}${lamp(96, 56, .8, '#f0c668', '#ffd98a')}<path d="${SKY}" fill="#1a0f33"/><g fill="#ffcf7a"><path d="M292 176v-18q0-8 8-12 8 4 8 12v18zM262 176v-14q0-6 6-9 6 3 6 9v14zM326 176v-14q0-6 6-9 6 3 6 9v14zM122 176v-12q0-6 6-9 6 3 6 9v12zM466 176v-12q0-6 6-9 6 3 6 9v12z"/></g>`),
   thanks: () => svg(150, id => `<defs>${tile(id + 't', '#1f6b54', 1)}</defs><rect width="600" height="150" fill="url(#${id}t)" opacity=".12"/>`),
   event: () => '', important: () => '',
+  ...window.noticeScenes({ at, many, star, moon, rays, lamp, twinkle, tile, book, svg }),
 };
 const BELL = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 16.500V11a5.500 5.500 0 0 1 11 0v5.500l1.500 1.500H5zM10 20.500q2 1.500 4 0"/></svg>';
-/* name, the line above the title, who it usually goes to, the questions, and words to start from */
+/* the groups of the gallery */
+const GROUPS = [['holiday', 'Holidays'], ['islamic', 'Islamic days'], ['academy', 'Academy'], ['praise', 'Achievements'], ['help', 'Support']];
+/* g: group, name, ar: the line above the title, who it usually goes to, the questions, and words to start from.
+   Holidays: on = the same day every year (month-day), moon = the day is known only when the moon is seen. */
+const OFF = ['date', 'until', 'back'];
 const DESIGN = {
-  support: { name: 'Support a student', ar: '', to: 'families', ask: ['need', 'per', 'got'], title: 'Help a student keep learning', message: 'A student of our academy needs help with their fees. Any amount helps, and it stays between you and the academy.', help: 'I would like to help' },
-  donate: { name: 'Donation for the academy', ar: '', to: 'families', ask: ['items', 'need', 'got'], title: 'Something our academy needs', message: 'If you would like to give one of these, please let us know. Every student who uses it will be part of your reward, in sha Allah.', help: 'I would like to give' },
-  graduate: { name: 'Graduation', ar: 'مبارك', to: 'all', ask: ['names', 'date'], title: 'Congratulations to our graduates', message: 'Years of sabaq, sabqi and manzil have brought them here. May Allah make the Quran a light for them and their parents.' },
-  congrats: { name: 'Congratulations', ar: 'ما شاء الله', to: 'all', ask: ['names'], title: 'A proud day for our academy', message: 'We are proud of this effort. May Allah put barakah in it.' },
-  event: { name: 'Invitation', ar: '', to: 'all', ask: ['date', 'time', 'place'], title: 'You are invited', message: 'We would be happy to see you there.' },
-  eid: { name: 'Eid Mubarak', ar: 'عيد مبارك', to: 'all', ask: [], title: 'Eid Mubarak', message: 'May Allah accept your worship and fill your home with joy. Taqabbal Allahu minna wa minkum.' },
-  ramadan: { name: 'Ramadan', ar: 'رمضان مبارك', to: 'all', ask: [], title: 'Ramadan Mubarak', message: 'May this month bring every home closer to the Quran.' },
-  thanks: { name: 'Thank you', ar: 'جزاكم الله خيرا', to: 'families', ask: [], title: 'Thank you for your support', message: 'Your kindness has made a difference to our students.' },
-  important: { name: 'Important', ar: '', to: '', ask: ['date'], title: '', message: '' },
+  kashmir: { g: 'holiday', on: '02-05', name: 'Kashmir Day', title: 'Kashmir Day', message: 'The academy is closed today. Please remember the people of Kashmir in your duas.' },
+  pakday: { g: 'holiday', on: '03-23', name: 'Pakistan Day', title: 'Pakistan Day', message: 'The academy is closed for Pakistan Day. May Allah keep our country in peace and safety.' },
+  eidfitr: { g: 'holiday', moon: 1, name: 'Eid ul Fitr holidays', ar: 'عيد الفطر', title: 'Eid ul Fitr holidays', message: 'Enjoy these days with your family. Please keep a little sabqi and manzil every day, so nothing is forgotten.' },
+  labour: { g: 'holiday', on: '05-01', name: 'Labour Day', title: 'Labour Day', message: 'The academy is closed today, with respect for everyone who earns a halal living with their own hands.' },
+  eidadha: { g: 'holiday', moon: 1, name: 'Eid ul Adha holidays', ar: 'عيد الأضحى', title: 'Eid ul Adha holidays', message: 'May Allah accept your qurbani and your worship. Please keep a little sabqi and manzil every day.' },
+  takbeer: { g: 'holiday', on: '05-28', name: 'Youm-e-Takbeer', title: 'Youm-e-Takbeer', message: 'The academy is closed for Youm-e-Takbeer. May Allah keep Pakistan strong and safe.' },
+  ashura: { g: 'holiday', moon: 1, name: 'Muharram holidays', title: '9 and 10 Muharram', message: 'The academy is closed for Ashura. May Allah have mercy on the ummah and accept our fasts and duas.' },
+  azadi: { g: 'holiday', on: '08-14', name: 'Independence Day', ar: 'جشنِ آزادی مبارک', title: 'Independence Day', message: 'We thank Allah for our homeland. May He make us people who serve it with honesty.' },
+  milad: { g: 'holiday', moon: 1, name: '12 Rabi ul Awwal', ar: 'صلى الله عليه وسلم', title: '12 Rabi ul Awwal', message: 'The academy is closed today. Let us send much durood, and bring one more sunnah into our homes.' },
+  iqbal: { g: 'holiday', on: '11-09', name: 'Iqbal Day', title: 'Iqbal Day', message: 'The academy is closed for Iqbal Day. May our children aim high and stay close to the Quran.' },
+  quaid: { g: 'holiday', on: '12-25', name: 'Quaid-e-Azam Day', title: 'Quaid-e-Azam Day', message: 'The academy is closed today. May Allah have mercy on the founder of our country.' },
+  summer: { g: 'holiday', name: 'Summer holidays', title: 'Summer holidays', message: 'Have a happy and safe break. Please read your sabqi and manzil every day, so the hifz stays fresh.' },
+  winter: { g: 'holiday', name: 'Winter holidays', title: 'Winter holidays', message: 'Stay warm and keep the Quran with you. A little manzil every day is enough to stay fresh.' },
+  weather: { g: 'holiday', name: 'Closed for weather', title: 'No classes because of the weather', message: 'Please stay safe at home. We will tell you if anything changes.' },
+  closed: { g: 'holiday', name: 'Any other holiday', ask: [...OFF, 'tone'], title: 'The academy is closed', message: 'There will be no classes. Please keep up the revision at home.' },
+  hijri: { g: 'islamic', name: 'Islamic new year', ar: 'سنة هجرية مباركة', title: 'A new Islamic year', message: 'May Allah make this year better than the last, with more Quran in every home.' },
+  jummah: { g: 'islamic', name: 'Jummah', ar: 'جمعة مباركة', title: 'Jummah Mubarak', message: 'Remember Surah Al-Kahf, and send much durood today.' },
+  qadr: { g: 'islamic', name: 'Laylat ul Qadr', ar: 'ليلة القدر', title: 'The last ten nights', message: 'Please remember your teachers and every student of the academy in your duas tonight.' },
+  hajj: { g: 'islamic', name: 'Hajj or Umrah', ar: 'تقبل الله', to: 'all', ask: ['names'], title: 'Hajj Mubarak', message: 'May Allah accept your Hajj, forgive your sins and call you there again.' },
+  dua: { g: 'islamic', name: 'Request for dua', title: 'Please make dua', message: 'Someone from our academy family is not well. Please ask Allah for a complete and quick recovery.' },
+  condole: { g: 'islamic', name: 'Condolence', ask: ['names', 'date', 'time', 'place'], title: 'With deep sorrow', message: 'May Allah forgive the deceased, grant them Jannah and give the family patience.' },
+  meeting: { g: 'academy', to: 'families', name: 'Parents meeting', ask: ['date', 'time', 'end', 'place'], title: 'Parents and teachers meeting', message: 'Please come and talk with the teacher about how your child is doing.' },
+  exam: { g: 'academy', name: 'Test or exam', ask: ['date', 'time', 'items', 'place'], title: 'Hifz test', message: 'Please help your child revise. May Allah make it easy for every student.' },
+  timing: { g: 'academy', name: 'New timings', ask: ['date', 'time', 'end'], title: 'New class timings', message: 'Please note the new timings and send your child on time.' },
+  admission: { g: 'academy', name: 'Admissions open', ask: ['items', 'date', 'place'], title: 'Admissions are open', message: 'If you know a family who would like their child to learn the Quran, please tell them about us.' },
+  ameen: { g: 'praise', ar: 'ما شاء الله', name: 'Ameen ceremony', ask: ['names', 'date', 'time', 'place'], title: 'The Quran is complete', message: 'Please join us for the dua and share the joy of the family.' },
+  support: { g: 'help', name: 'Support a student', ar: '', to: 'families', ask: ['need', 'per', 'got'], title: 'Help a student keep learning', message: 'A student of our academy needs help with their fees. Any amount helps, and it stays between you and the academy.', help: 'I would like to help' },
+  donate: { g: 'help', name: 'Donation for the academy', ar: '', to: 'families', ask: ['items', 'need', 'got'], title: 'Something our academy needs', message: 'If you would like to give one of these, please let us know. Every student who uses it will be part of your reward, in sha Allah.', help: 'I would like to give' },
+  graduate: { g: 'praise', name: 'Graduation', ar: 'مبارك', to: 'all', ask: ['names', 'date'], title: 'Congratulations to our graduates', message: 'Years of sabaq, sabqi and manzil have brought them here. May Allah make the Quran a light for them and their parents.' },
+  congrats: { g: 'praise', name: 'Congratulations', ar: 'ما شاء الله', to: 'all', ask: ['names'], title: 'A proud day for our academy', message: 'We are proud of this effort. May Allah put barakah in it.' },
+  event: { g: 'academy', name: 'Invitation', ar: '', to: 'all', ask: ['date', 'time', 'place'], title: 'You are invited', message: 'We would be happy to see you there.' },
+  eid: { g: 'islamic', name: 'Eid Mubarak', ar: 'عيد مبارك', to: 'all', ask: [], title: 'Eid Mubarak', message: 'May Allah accept your worship and fill your home with joy. Taqabbal Allahu minna wa minkum.' },
+  ramadan: { g: 'islamic', name: 'Ramadan', ar: 'رمضان مبارك', to: 'all', ask: [], title: 'Ramadan Mubarak', message: 'May this month bring every home closer to the Quran.' },
+  thanks: { g: 'help', name: 'Thank you', ar: 'جزاكم الله خيرا', to: 'families', ask: [], title: 'Thank you for your support', message: 'Your kindness has made a difference to our students.' },
+  important: { g: 'academy', name: 'Important', ar: '', to: '', ask: ['date'], title: '', message: '' },
 };
+for (const x of Object.values(DESIGN)) { x.ar ??= ''; x.to ??= 'all'; x.ask ??= x.g === 'holiday' ? OFF : []; }
 const ASK = {
+  until: ['Last day off (if more than one)', 'date'], back: ['Classes start again', 'date'], end: ['Until (time)', 'time'], tone: ['Colour', 'select', [['', 'Blue'], ['maroon', 'Maroon'], ['green', 'Green'], ['grey', 'Grey']]],
   need: ['Amount needed', 'text', 'Rs 15,000', 24], got: ['Collected so far (optional)', 'text', 'Rs 5,000', 24], per: ['How often', 'select', [['', 'One time'], ['every month', 'Every month']]],
   items: ['What is needed (one on each line)', 'lines', '10 Quran stands\n2 white boards', 600], names: ['Names (one on each line)', 'lines', '', 1000], date: ['Date', 'date'], time: ['Time', 'time'], place: ['Place', 'text', 'Main hall', 80],
 };
@@ -54,22 +87,29 @@ const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean
 const when = ds => { const [y, m, d] = ds.split('-').map(Number); return new Date(y, m - 1, d); };
 const hour = t => { const [h, m] = t.split(':').map(Number); return new Date(2026, 0, 1, h, m).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }); };
 
+/* which days are off, and when classes start again */
+function closedDays(a, b, back){
+  const say = (d, o) => d.toLocaleDateString('en-GB', o), long = { weekday: 'long', day: 'numeric', month: 'long' }, more = b && b > a;
+  const days = !more ? say(a, long) : a.getMonth() === b.getMonth() ? `${a.getDate()} to ${say(b, { day: 'numeric', month: 'long' })}` : `${say(a, { day: 'numeric', month: 'long' })} to ${say(b, { day: 'numeric', month: 'long' })}`;
+  return `<div class="nclose"><div><small>No classes</small><b>${days}</b></div>${back && back > (more ? b : a) ? `<div><small>Classes start again</small><b>${say(back, long)}</b></div>` : ''}</div>`;
+}
 /* one announcement. foot: what comes at the end, such as the button to help */
 function card(r, foot = ''){
-  const k = DESIGN[r.design] ? r.design : 'important', d = r.details || {}, X = DESIGN[k], need = amount(d.need), got = amount(d.got), part = need && got ? Math.min(1, got / need) : 0, full = d.date && /^\d{4}-\d\d-\d\d$/.test(d.date) ? when(d.date) : null;
-  const facts = [d.time && /^\d\d:\d\d/.test(d.time) ? ['Time', hour(d.time)] : 0, d.place ? ['Place', d.place] : 0].filter(Boolean);
+  const k = DESIGN[r.design] ? r.design : 'important', d = r.details || {}, X = DESIGN[k], need = amount(d.need), got = amount(d.got), part = need && got ? Math.min(1, got / need) : 0, day = ds => ds && /^\d{4}-\d\d-\d\d$/.test(ds) ? when(ds) : null, full = day(d.date), off = X.g === 'holiday';
+  const clock = t => t && /^\d\d:\d\d/.test(t) ? hour(t) : '', facts = [clock(d.time) ? ['Time', clock(d.time) + (clock(d.end) ? ` to ${clock(d.end)}` : '')] : 0, d.place ? ['Place', d.place] : 0].filter(Boolean);
   const mid = [
     d.need && k === 'support' ? `<div class="nneed"><small>Needed ${esc(d.per || '')}</small><b dir="auto">${esc(d.need)}</b></div>` : '',
     d.items ? `<ul class="nitems">${lines(d.items).map(x => `<li dir="auto">${esc(x)}</li>`).join('')}</ul>` : '',
     d.need && k !== 'support' ? `<p class="nline">Total needed: <b>${esc(d.need)}</b></p>` : '',
     d.closed ? '<p class="ndone">The goal is reached. JazakAllah khair to everyone who helped.</p>' : part ? `<div class="nbar"><i style="width:${part * 100}%"></i></div><p class="nline">${esc(d.got)} collected so far</p>` : '',
     d.names ? `<div class="nnames">${lines(d.names).map(x => `<b dir="auto">${esc(x)}</b>`).join('')}</div>` : '',
-    full && k !== 'event' ? `<p class="nline">${esc(full.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p>` : '',
-    k === 'event' && facts.length ? `<dl class="nfacts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd dir="auto">${esc(b)}</dd></div>`).join('')}</dl>` : '' ].join('');
-  const side = k === 'event' ? `<div class="ndate">${full ? `<small>${esc(full.toLocaleDateString('en-GB', { weekday: 'long' }))}</small><b>${full.getDate()}</b><span>${esc(full.toLocaleDateString('en-GB', { month: 'long' }))}</span>` : `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${star(50, 50, 44, .77)}" fill="none" stroke="currentColor" stroke-width="3"/><path d="${star(50, 50, 26, .5)}" fill="currentColor"/></svg>`}</div>` : k === 'important' ? `<div class="nbell">${BELL}</div>` : ART[k](d);
-  return `<article class="nt nt-${k}">${side}<div class="nbody">${X.ar ? `<p class="nar" lang="ar" dir="rtl">${X.ar}</p>` : ''}${r.title ? `<h3 dir="auto">${esc(r.title)}</h3>` : ''}${k === 'support' ? mid : ''}<p class="nmsg" dir="auto">${esc(r.message)}</p>${k === 'support' ? '' : mid}${foot}</div></article>`;
+    off && full ? closedDays(full, day(d.until), day(d.back)) : '',
+    full && k !== 'event' && !off ? `<p class="nline">${esc(full.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p>` : '',
+    facts.length ? `<dl class="nfacts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd dir="auto">${esc(b)}</dd></div>`).join('')}</dl>` : '' ].join('');
+  const side = k === 'event' ? `<div class="ndate">${full ? `<small>${esc(full.toLocaleDateString('en-GB', { weekday: 'long' }))}</small><b>${full.getDate()}</b><span>${esc(full.toLocaleDateString('en-GB', { month: 'long' }))}</span>` : `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${star(50, 50, 44, .77)}" fill="none" stroke="currentColor" stroke-width="3"/><path d="${star(50, 50, 26, .5)}" fill="currentColor"/></svg>`}</div>` : k === 'important' ? `<div class="nbell">${BELL}</div>` : ART[k](d), tone = k === 'closed' && /^[a-z]+$/.test(d.tone || '') ? ' tone-' + d.tone : '';
+  return `<article class="nt nt-${k}${off ? ' nt-off' : ''}${tone}">${side}<div class="nbody">${X.ar ? `<p class="nar" lang="ar" dir="rtl">${X.ar}</p>` : ''}${r.title ? `<h3 dir="auto">${esc(r.title)}</h3>` : ''}${k === 'support' ? mid : ''}<p class="nmsg" dir="auto">${esc(r.message)}</p>${k === 'support' ? '' : mid}${foot}</div></article>`;
 }
 /* the design in small, to choose from */
 const tileOf = k => `<span class="nt nt-${k} nmini" aria-hidden="true">${k === 'event' ? '<span class="ndate"><small>Friday</small><b>12</b><span>June</span></span>' : k === 'important' ? `<span class="nbell">${BELL}</span>` : ART[k]({})}${k === 'thanks' ? `<span class="nar" lang="ar" dir="rtl">${DESIGN[k].ar}</span>` : ''}</span>`;
-return { card, tile: tileOf, designs: DESIGN, asks: ASK, amount, lines, has: k => !!DESIGN[k] };
+return { card, tile: tileOf, designs: DESIGN, groups: GROUPS, asks: ASK, amount, lines, has: k => !!DESIGN[k] };
 };
