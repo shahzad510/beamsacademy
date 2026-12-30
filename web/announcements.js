@@ -4,7 +4,7 @@
    Decorated ones look different (notices.js) but are sent, read and edited in the same way.
    home() is the card for each person's home page, view() is the principal's page. */
 window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome, render, refresh, NT, me, av }) => {
-  const A = { ready: false, rows: [], all: false, at: 0, offers: [], deco: false, open: '' };
+  const A = { ready: false, rows: [], all: false, at: 0, offers: [], deco: false, open: '', bin: false, just: new Set() };
   // key, choice in the form, who gets it, short name
   const AUDIENCES = [
     ['all', 'Everyone: teachers, students and parents', ['teacher', 'student', 'parent'], 'everyone'],
@@ -22,7 +22,7 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
     A.offers = A.rows.some(r => asks(r)) ? (await sb.from('announcement_offers').select('*').order('created_at')).data || [] : [];
   }
   const asks = r => r.design && NT.designs[r.design]?.help;
-  function reset(){ A.offers = []; A.deco = false; A.open = ''; A.bin = false; A.ready = false; A.rows = []; A.all = false; A.at = 0; }
+  function reset(){ A.offers = []; A.deco = false; A.just = new Set(); A.open = ''; A.bin = false; A.ready = false; A.rows = []; A.all = false; A.at = 0; }
   // Coming back to an app that was left open: look for new announcements, at most once a minute.
   document.addEventListener('visibilitychange', async () => {
     if (document.hidden || !A.ready || Date.now() - A.at < 60000) return;
@@ -36,12 +36,13 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
   /* ---------- showing ---------- */
   // An edited announcement counts as new again, so people who read the older version see the change.
   const changed = r => r.edited_at || r.created_at;
-  const isNew = r => !ui().annSeen || Date.parse(changed(r)) > Date.parse(ui().annSeen);
+  const isNew = r => ui().annRead?.[r.id] !== changed(r) && (!ui().annSeen || Date.parse(changed(r)) > Date.parse(ui().annSeen));
   // Discarded by this person only. The time is kept, so one that is edited later comes back.
   // A request for help stays away: it is edited each time the amount collected goes up.
   const gone = r => { const at = ui().annGone?.[r.id]; return !!at && (!!asks(r) || at === changed(r)); };
-  const setGone = (r, yes) => { const g = {}; for (const x of A.rows) if (ui().annGone?.[x.id] && x.id !== r.id) g[x.id] = ui().annGone[x.id]; if (yes) g[r.id] = changed(r); setUi('annGone', g); };
-  const bin = r => `<button type="button" class="sm" data-ann="discard" data-id="${esc(r.id)}">Discard</button>`;
+  const note = (k, r, yes) => { const g = {}; for (const x of A.rows) if (ui()[k]?.[x.id] && x.id !== r.id) g[x.id] = ui()[k][x.id]; if (yes) g[r.id] = changed(r); setUi(k, g); };
+  // First it is read, then it can be discarded.
+  const bin = r => isNew(r) ? `<button type="button" class="sm pri" data-ann="read" data-id="${esc(r.id)}">I have read this</button>` : `<button type="button" class="sm" data-ann="discard" data-id="${esc(r.id)}">Discard</button>`;
   const canEdit = r => 'edited_at' in r;   // the column is there once 0012 has been run
   function when(ts){
     const d = new Date(ts), time = d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true });
@@ -64,8 +65,8 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
   // Home page of teachers, students and parents: everything new, or else the latest one.
   function home(){
     if (isP() || !A.rows.length) return '';
-    const kept = A.rows.filter(r => !gone(r)), out = A.rows.filter(gone), fresh = kept.filter(isNew), show = A.all ? kept : fresh.length ? fresh : kept.slice(0, 1), more = kept.length - show.length;
-    const btns = [fresh.length ? '<button class="sm pri" data-ann="seen">I have read this</button>' : '', A.all ? '<button class="sm" data-ann="all">Show fewer</button>' : more ? `<button class="sm" data-ann="all">Earlier announcements (${more})</button>` : '',
+    const kept = A.rows.filter(r => !gone(r)), out = A.rows.filter(gone), fresh = kept.filter(isNew), just = kept.filter(r => isNew(r) || A.just.has(r.id)), show = A.all ? kept : just.length ? just : kept.slice(0, 1), more = kept.length - show.length;
+    const btns = [fresh.length > 1 ? '<button class="sm" data-ann="seen">I have read all of these</button>' : '', A.all ? '<button class="sm" data-ann="all">Show fewer</button>' : more ? `<button class="sm" data-ann="all">Earlier announcements (${more})</button>` : '',
       out.length && (A.all || !kept.length) ? `<button class="link" data-ann="bin">${A.bin ? 'Hide discarded' : `Discarded announcements (${out.length})`}</button>` : ''].join('');
     return `<section class="annh" role="status">${show.map(r => isNew(r) ? full(r) : small(r)).join('')}${btns ? `<div class="bar">${btns}</div>` : ''}
      ${A.bin && out.length && (A.all || !kept.length) ? out.map(r => `<div class="card nrow nout"><div class="nopen"><span><small>${esc(when(r.created_at))}</small><b dir="auto">${esc(r.title || r.message.slice(0, 90))}</b></span></div><div class="nact"><button type="button" class="sm" data-ann="back" data-id="${esc(r.id)}">Put back</button></div></div>`).join('') : ''}</section>`;
@@ -169,13 +170,14 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
   async function click(b){
     const a = b.dataset.ann;
     if (a === 'all') { A.all = !A.all; render(); return; }
-    if (a === 'seen') { if (A.rows.length) setUi('annSeen', A.rows.map(changed).reduce((x, y) => Date.parse(y) > Date.parse(x) ? y : x)); render(); return; }
+    if (a === 'read') { const r = A.rows.find(x => x.id === b.dataset.id); if (r) { note('annRead', r, true); A.just.add(r.id); render(); } return; }
+    if (a === 'seen') { A.rows.filter(isNew).forEach(r => A.just.add(r.id)); if (A.rows.length) setUi('annSeen', A.rows.map(changed).reduce((x, y) => Date.parse(y) > Date.parse(x) ? y : x)); render(); return; }
     const R = A.rows.find(x => x.id === b.dataset.id);
     if (a === 'open') { A.open = b.dataset.id; render(); return; }
     if (a === 'shut') { A.open = ''; render(); return; }
     if (a === 'bin') { A.bin = !A.bin; render(); return; }
-    if (a === 'discard' && R) { setGone(R, true); if (A.open === R.id) A.open = ''; render(); toast('Discarded. You can put it back from “Discarded announcements”.'); return; }
-    if (a === 'back' && R) { setGone(R, false); render(); return; }
+    if (a === 'discard' && R) { note('annGone', R, true); if (A.open === R.id) A.open = ''; render(); toast('Discarded. You can put it back from “Discarded announcements”.'); return; }
+    if (a === 'back' && R) { note('annGone', R, false); render(); return; }
     if (a === 'help' && R) { helpForm(R); return; }
     if (a === 'unhelp' && R) { b.disabled = true; await q(sb.from('announcement_offers').delete().eq('announcement_id', R.id).eq('profile_id', me().id), 'Saving'); await refresh(); return; }
     if (!isP()) return;

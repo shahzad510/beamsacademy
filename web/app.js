@@ -304,7 +304,7 @@ async function start(){
     }
     try { ui = JSON.parse(localStorage.getItem('zia-ui-'+me.id) || '{}'); } catch(e) { ui = {}; }
     const { data: us } = await sb.from('ui_state').select('state').eq('user_id', me.id).maybeSingle();
-    if (us?.state) { const here = ui; ui = { ...ui, ...us.state }; if (here.annGone) ui.annGone = { ...ui.annGone, ...here.annGone }; if (here.annSeen > (ui.annSeen || '')) ui.annSeen = here.annSeen; } // read or discarded on this device without internet
+    if (us?.state) { const here = ui; ui = { ...ui, ...us.state }; if (here.annGone) ui.annGone = { ...ui.annGone, ...here.annGone }; if (here.annRead) ui.annRead = { ...ui.annRead, ...here.annRead }; if (here.annSeen > (ui.annSeen || '')) ui.annSeen = here.annSeen; } // read or discarded on this device without internet
     $('#load').textContent = 'Loading your data…'; $('#load').hidden = false; $('#gateBox').innerHTML = '';
     await loadAll();
     const name = isS() ? (stu(me.student_id)?.name || me.full_name) : isT() ? (tch(me.teacher_id)?.name || me.full_name) : (me.full_name || me.email);
