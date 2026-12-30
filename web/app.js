@@ -373,17 +373,17 @@ function vOverview(){
    ${isT() && !cl.length ? '<div class="empty">No class is given to you yet. Ask the principal.</div>' : ''}
    ${isP() && D.students.length ? `<div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="stat"><b>${all.length}</b><span>Students</span></div><div class="stat"><b>${D.teachers.filter(t=>t.active).length}</b><span>Teachers</span></div><div class="stat"><b>${cl.length}</b><span>Classes</span></div></div>` : ''}
    ${cl.length ? `<h3 class="sec">Classes</h3>` : ''}
-   <div class="grid">${cl.map(c => { const k = studentsIn(c.id).filter(s => s.status === 'active'), d = k.filter(s => got.has(s.id)).length; return `<div class="card cls"><div><h3 style="margin:0 0 2px">${esc(c.name)}${demoTag(c)}</h3><div class="muted">${isP() ? esc(tch(c.teacher_id)?.name || 'No teacher yet') + '<br>' : ''}${esc(c.timing||'')}</div></div>
+   <div class="grid cg">${cl.map(c => { const k = studentsIn(c.id).filter(s => s.status === 'active'), d = k.filter(s => got.has(s.id)).length; return `<div class="card cls"><div><h3 style="margin:0 0 2px">${esc(c.name)}${demoTag(c)}</h3><div class="muted">${isP() ? esc(tch(c.teacher_id)?.name || 'No teacher yet') + '<br>' : ''}${esc(c.timing||'')}</div></div>
      ${isP() ? `<div class="avs" style="margin-top:6px">${k.slice(0,6).map(s => av(s.name, s.photo)).join('')}${k.length > 6 ? `<span class="av">+${k.length - 6}</span>` : ''}</div>` : ''}
      <div style="margin-top:auto"><div class="muted" style="font-size:14px;margin-bottom:6px">${k.length ? `${d} of ${k.length} recorded today` : 'No students yet'}</div><div class="track"><i style="width:${k.length ? d/k.length*100 : 0}%"></i></div></div></div>`; }).join('')}</div>
    ${isT() && st.length ? `<h3 class="sec">My students</h3><div class="list">${st.sort(byName).map(studentItem).join('')}</div>` : ''}
    <h3 class="sec">Latest lessons</h3>
-   ${D.recent.length ? `<div class="list">${D.recent.slice(0,8).map(r => { const n = stu(r.student_id)?.name || ''; return `<a class="item" href="#s-${esc(r.student_id)}">${av(n, stu(r.student_id)?.photo)}<div class="main"><b>${esc(n)}</b><span>${lessonText(r)}</span></div><div class="side"><b>${r.lines ? esc(r.lines) + ' lines' : '–'}</b>${r.mistakes != null ? esc(r.mistakes) + (+r.mistakes === 1 ? ' mistake · ' : ' mistakes · ') : ''}${esc(nice(r.date))}</div></a>`; }).join('')}</div>` : '<div class="empty">No lessons logged yet.</div>'}`;
+   ${D.recent.length ? `<div class="list">${D.recent.slice(0,8).map(r => { const n = stu(r.student_id)?.name || ''; return `<a class="item" href="#s-${esc(r.student_id)}">${av(n, stu(r.student_id)?.photo)}<div class="main"><b>${esc(n)}</b><span>${lessonText(r)}</span></div><div class="side"><b>${r.lines ? esc(r.lines) + ' lines' : '–'}</b>${r.mistakes != null ? `<i class="hidem">${esc(r.mistakes)}${+r.mistakes === 1 ? ' mistake · ' : ' mistakes · '}</i>` : ''}${esc(nice(r.date))}</div></a>`; }).join('')}</div>` : '<div class="empty">No lessons logged yet.</div>'}`;
 }
 /* one student in a list */
 function studentItem(s){
   const p = +s.paras_done || 0, login = isP() && loginOfStudent(s.id);
-  return `<a class="item" href="#s-${esc(s.id)}">${av(s.name, s.photo)}<div class="main"><b>${esc(s.name)}</b>${demoTag(s)}${s.status!=='active'?' <span class="pill">'+esc(s.status)+'</span>':''}<span>${[esc(cls(s.class_id)?.name || 'No class yet'), s.father_name ? 'Father: ' + esc(s.father_name) : '', s.age ? 'Age ' + esc(s.age) : ''].filter(Boolean).join(' · ')}</span></div>
+  return `<a class="item" href="#s-${esc(s.id)}">${av(s.name, s.photo)}<div class="main"><b>${esc(s.name)}</b>${demoTag(s)}${s.status!=='active'?' <span class="pill">'+esc(s.status)+'</span>':''}<span>${[esc(cls(s.class_id)?.name || 'No class yet'), s.father_name ? '<i class="hidem">Father: </i>' + esc(s.father_name) : ''].filter(Boolean).join(' · ')}${s.age ? `<i class="hidem"> · Age ${esc(s.age)}</i>` : ''}</span></div>
     ${isP() ? `<div class="side hidem">${login ? 'Login<b>' + esc(login) + '</b>' : 'No login yet'}</div>` : ''}<div class="prg"><b>${p}</b> of 30<span class="hidem"> paras</span><div class="track"><i style="width:${p/30*100}%"></i></div></div></a>`;
 }
 function vStudents(){
@@ -409,7 +409,7 @@ function vClasses(){
   const active = D.students.filter(s => s.status === 'active'), un = active.filter(s => !cls(s.class_id)).sort(byName);
   return `<div class="bar"><h2 class="grow">Classes</h2><button class="pri" data-a="addClass">Add class</button></div>
   <p class="lead">Change the class next to a student's name to move them.</p>
-  <div class="grid">${un.length ? card('Not in a class yet','Assign these students',un,null) : ''}${D.classes.map(c => card(esc(c.name) + demoTag(c), 'Teacher: '+esc(tch(c.teacher_id)?.name || 'Not set')+(c.timing?' · '+esc(c.timing):''), active.filter(s => s.class_id === c.id).sort(byName), c.id)).join('')}</div>
+  <div class="mason">${un.length ? card('Not in a class yet','Assign these students',un,null) : ''}${D.classes.map(c => card(esc(c.name) + demoTag(c), 'Teacher: '+esc(tch(c.teacher_id)?.name || 'Not set')+(c.timing?' · '+esc(c.timing):''), active.filter(s => s.class_id === c.id).sort(byName), c.id)).join('')}</div>
   ${!D.classes.length ? '<div class="empty" style="margin-top:14px">No classes yet. Press “Add class”.</div>' : ''}`;
 }
 /* ---------- forgotten passwords (username logins) ---------- */
@@ -638,7 +638,7 @@ function summaryBody(s, mode, title, head, t, marks, x, prev){
    <div class="card k-sabaq"><p class="lbl">${chip('sabaq')}Newly memorised</p><b class="num">${t.lines}<small> ${t.lines === 1 ? 'line' : 'lines'}</small></b><p class="sub">${pgs >= 1 ? `About ${pgs === 1 ? '1 page' : `${pgs} pages`} of the Quran` : 'Less than a page of the Quran'}${lines ? `<br>${lines}` : ''}</p>${g.usual ? g.week >= g.usual ? `<button type="button" class="met" data-a="shareGoal" data-id="${id}">${pic.ic('star')}Weekly goal reached. Share</button>` : `<p class="sub">${plural(g.usual - g.week, 'more line')} to the weekly goal</p>` : ''}</div>
    <div class="card k-slips"><p class="lbl">${chip('cross')}Mistakes and stops</p><b class="num">${x ? per(t) : f1(per(t))}<small> ${x ? 'in this lesson' : 'in each lesson'}</small></b><p class="sub">Fewer is better${prev ? `<br>${change(per(t), per(prev), .3, `More than ${before}`, `Fewer than ${before}`)} (${f1(per(prev))})` : ''}</p></div></div>`;
   const parts = `<h3 class="sec">The five parts of the lesson</h3><div class="parts">${ACT.map(([k, name, help]) => { const d = t.did[k], v = t[k], w = v != null ? gword(v) : d ? 'Done' : used(k) ? 'Not done' : 'Not started yet', weak = used(k) && (v != null ? v < 2.5 : !d);
-    return `<button type="button" class="card part k-${k}" data-a="act" data-v="${k}" data-id="${id}">${chip(k)}<span class="pn"><b>${name}</b><small>${help}</small></span><span class="pg${weak ? ' weak' : ''}">${w}</span>${lvl(v, d)}<span class="sub">${x ? esc(k === 'cal' || !d ? '' : whereOf(x, k)) : [used(k) ? 1 - d / t.n >= .2 ? `<b class="weak">Missed on ${t.n - d} of ${t.n} days</b>` : `Done on ${d} of ${t.n} days` : '', d ? change(v, prev?.[k], .3, `Better than ${before}`, `Lower than ${before}`) : ''].filter(Boolean).join('<br>')}</span></button>`; }).join('')}</div>`;
+    return `<button type="button" class="card part k-${k}" data-a="act" data-v="${k}" data-id="${id}">${chip(k)}<span class="pn"><b>${name}</b><small>${help}</small></span><span class="pg${weak ? ' weak' : ''}">${w}</span>${lvl(v, d)}<span class="sub">${x ? esc(k === 'cal' || !d ? '' : whereOf(x, k)) : [used(k) ? 1 - d / t.n >= .2 ? `<b class="weak">Missed on ${t.n - d} of ${t.n} days</b>` : `Done on ${d} of ${t.n} days` : '', d ? change(v, prev?.[k], .3, `Better than ${before}`, `Lower than ${before}`) : ''].filter(Boolean).join('<i> · </i><br>')}</span></button>`; }).join('')}</div>`;
   return `${top}${verdictCard(t, used, f, unit, words)}${boss}${focusCards(s.id, f, marks, mode === 'day' ? 'Practise this at home' : 'Focus on this at home', fam)}${stats}${parts}`;
 }
 const chip = k => `<span class="chp">${pic.ic(k)}</span>`;
@@ -952,7 +952,7 @@ function vCalendar(){
   const W = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   return `<div class="bar"><h2 class="grow">Calendar</h2></div>
   <div class="prof"><div class="card"><h3>Weekly off days</h3><p class="muted">No class on these days. They are not counted as class days.</p>
-   ${W.map((w,i) => `<label class="chk"><input type="checkbox" data-off="${i}" ${D.off.includes(i)?'checked':''}>${w}</label>`).join('')}</div>
+   <div class="wdays">${W.map((w,i) => `<label class="chk"><input type="checkbox" data-off="${i}" ${D.off.includes(i)?'checked':''}>${w}</label>`).join('')}</div></div>
   <div class="card"><div class="bar" style="margin:0 0 8px"><h3 class="grow" style="margin:0">Holidays</h3><button class="sm pri" data-a="addHoliday">Add holiday</button></div>
    ${D.holidays.length ? D.holidays.map(h => `<div class="award"><div class="grow"><b>${esc(h.name)}</b><br><span class="muted">${esc(nice(h.holiday_date))}</span></div><button class="sm dang" data-a="delHoliday" data-date="${esc(h.holiday_date)}">Remove</button></div>`).join('') : '<p class="muted">No holidays added. Add Eid, national holidays and academy breaks here.</p>'}</div></div>`;
 }
@@ -1344,7 +1344,7 @@ function render(){
   if (!h || !allowed(h)) { h = home(); history.replaceState(null, '', '#' + h); }
   route = h; setUi('route', h); document.body.classList.toggle('reading', h.startsWith('q-'));
   const a = document.activeElement, fid = a && a.id, pos = a && a.selectionStart;
-  $('#nav').innerHTML = navHtml(); $('#nav').className = $('#nav').querySelectorAll('a').length < 2 ? 'one' : '';
+  $('#nav').innerHTML = navHtml(); $('#nav').className = (n => n < 2 ? 'one' : n > 2 ? 'many' : '')($('#nav').querySelectorAll('a').length); // many: tablets show them all at the side
   $('#foot').hidden = !quranOn() || h.startsWith('q-') || h === 'credits';
   $('#main').innerHTML = h === 'credits' ? mz.credits() : h.startsWith('q-') ? mz.view(h.slice(2)) : h.startsWith('w-') ? words.view(h.slice(2)) : h === 'me' ? vStudent(me.student_id) : h.startsWith('s-') ? vStudent(h.slice(2)) : h === 'students' ? vStudents() : h === 'teachers' ? vTeachers() : h === 'classes' ? vClasses() : h === 'people' ? vPeople() : h === 'kids' ? vKids() : h === 'register' ? vRegister() : h === 'calendar' ? vCalendar() : h === 'feedback' ? vFeedback() : h === 'awards' ? vAwards() : h === 'fees' ? fees.view() : h === 'announcements' ? ann.view() : vOverview();
   if (h.startsWith('q-')) mz.mount();
