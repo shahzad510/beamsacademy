@@ -38,7 +38,8 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
   const changed = r => r.edited_at || r.created_at;
   const isNew = r => !ui().annSeen || Date.parse(changed(r)) > Date.parse(ui().annSeen);
   // Discarded by this person only. The time is kept, so one that is edited later comes back.
-  const gone = r => ui().annGone?.[r.id] === changed(r);
+  // A request for help stays away: it is edited each time the amount collected goes up.
+  const gone = r => { const at = ui().annGone?.[r.id]; return !!at && (!!asks(r) || at === changed(r)); };
   const setGone = (r, yes) => { const g = {}; for (const x of A.rows) if (ui().annGone?.[x.id] && x.id !== r.id) g[x.id] = ui().annGone[x.id]; if (yes) g[r.id] = changed(r); setUi('annGone', g); };
   const bin = r => `<button type="button" class="sm" data-ann="discard" data-id="${esc(r.id)}">Discard</button>`;
   const canEdit = r => 'edited_at' in r;   // the column is there once 0012 has been run
