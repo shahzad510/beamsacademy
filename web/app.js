@@ -304,7 +304,7 @@ async function start(){
     }
     try { ui = JSON.parse(localStorage.getItem('zia-ui-'+me.id) || '{}'); } catch(e) { ui = {}; }
     const { data: us } = await sb.from('ui_state').select('state').eq('user_id', me.id).maybeSingle();
-    if (us?.state) ui = { ...ui, ...us.state };
+    if (us?.state) { const here = ui; ui = { ...ui, ...us.state }; if (here.annGone) ui.annGone = { ...ui.annGone, ...here.annGone }; if (here.annSeen > (ui.annSeen || '')) ui.annSeen = here.annSeen; } // read or discarded on this device without internet
     $('#load').textContent = 'Loading your data…'; $('#load').hidden = false; $('#gateBox').innerHTML = '';
     await loadAll();
     const name = isS() ? (stu(me.student_id)?.name || me.full_name) : isT() ? (tch(me.teacher_id)?.name || me.full_name) : (me.full_name || me.email);
@@ -1466,7 +1466,7 @@ async function netBack(){
   if (!me) { if ($('#lf')) netBar(); return; }
   const { data: p } = await sb.from('profiles').select('*').eq('id', me.id).single(); if (!me || off.down) return;
   if (p && p.role !== me.role) { location.reload(); return; }
-  await mz.flush(); if (!me || off.down) return;
+  saveUi(); await mz.flush(); if (!me || off.down) return;
   if (route.startsWith('q-') || dlg.open || regCount()) await loadAll(); else { REG.key = ''; await refresh(); }
   getReady();
 }

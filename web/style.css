@@ -561,8 +561,8 @@ fieldset.pair{grid-template-columns:repeat(2,minmax(0,1fr))}.hint{margin:-4px 0 
 .cd .pst{position:absolute;top:3px;right:4px;color:light-dark(#b07800,#f3c766)}.cd .pst .ic{width:13px;height:13px;margin:0}.ckey .pst{width:auto;background:none;color:light-dark(#b07800,#f3c766)}
 
 /* change the page while listening, and the pages heard */
-.pgset{display:flex;border-radius:12px;background:var(--soft)}.pgset button{min-height:44px;padding:0 11px;background:none;font-weight:600}.pgset .pgno{padding:0 4px;color:var(--link);text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
-.penrow [data-m=undo]{display:grid;place-items:center;padding:0 11px}.penrow [data-m=finish]{padding:0 8px;white-space:nowrap}
+.pgset{display:flex;flex:1 0 auto;justify-content:space-between;border-radius:12px;background:var(--soft)}.pgset button{min-height:44px;padding:0 11px;background:none;font-weight:600}.pgset .pgno{padding:0 4px;color:var(--link);text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.penrow [data-m=undo]{display:grid;place-items:center;padding:0 11px}.penrow [data-m=finish]{flex:3 0 auto;min-width:max-content;padding:0 14px;white-space:nowrap}
 .hps>b{display:block;margin-bottom:6px}.hpr{display:flex;gap:8px;align-items:center;margin-bottom:8px}.hpr input{flex:1;width:0;min-width:0;margin:0}.hpr button{padding:0 12px;background:none}.hpr:only-child [data-rm]{visibility:hidden}
 
 /* ---------- phones and tablets: one corner, one padding and one rhythm for every card ---------- */
@@ -643,3 +643,12 @@ fieldset.pair{grid-template-columns:repeat(2,minmax(0,1fr))}.hint{margin:-4px 0 
 .netl{display:grid;gap:8px;max-height:50vh;overflow:auto}.netl>div{display:flex;gap:10px;align-items:center;background:var(--soft);border-radius:14px;padding:10px 14px}.netl p{margin:0;flex:1}.netl b,.netl span,.netl em{display:block}.netl span{color:var(--muted);font-size:14px}.netl em{color:var(--red);font-style:normal;font-size:14px}
 .gnet{margin:0;background:var(--gold2);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:14px}
 .netk{display:flex;gap:8px;flex:none}@media(max-width:480px){.netk{flex-direction:column;gap:6px}.netk .sm{min-height:36px;padding-block:4px}}
+
+/* the pens and buttons under the Quran: what does not fit goes on a second line, and never over its edge */
+.pens{grid-template-columns:repeat(3,minmax(min-content,1fr))}.pens button{flex-wrap:wrap;gap:1px 5px;padding-block:4px;line-height:1.2}.pens button>*{flex:none}.pgset button{flex:none}
+@media(max-width:380px){.pens button svg{display:none}}
+/* announcements: see and discard */
+.nact{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px}
+.nrow:has(.nopen),.nrow:has(.nopen):hover{display:flex;flex-wrap:wrap;gap:10px 14px;padding:12px 16px 12px 12px}.nopen{flex:1 1 230px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;height:auto;min-height:0;padding:0;background:none!important;text-align:start;font-weight:400}.nopen .nmini{width:84px}.nopen b{overflow-wrap:anywhere}.nrow .nact{margin:0 0 0 auto}
+.nout .nopen{grid-template-columns:minmax(0,1fr)}.nout{opacity:.85}
+@media(max-width:380px){body:has(.mzdock) #toast{bottom:calc(205px + env(safe-area-inset-bottom))}body:has(.mzdock .mzauto) #toast{bottom:calc(260px + env(safe-area-inset-bottom))}}
