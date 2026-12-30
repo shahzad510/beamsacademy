@@ -10,7 +10,7 @@ const keep = () => busy ||= (async () => {
   const n = 'zia-pages-' + Date.now(), box = await caches.open(n);
   const add = async (u, as = u) => { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw new Error(u); await box.put(as, r.clone()); return r; };
   try {
-    const html = await (await add('./')).text(), files = [...new Set([...[...html.matchAll(/(?:src|href)="([^":#]+\.\w+)"/g)].map(m => m[1]), ...MORE])];
+    const html = await (await add('./')).text(), files = [...new Set([...[...html.matchAll(/(?:src|href)="([^":#]+\.\w+)"/g)].map(m => m[1]).filter(f => f[0] !== '/'), ...MORE])];
     await Promise.all(files.map(f => add(f)));
     const css = html.match(/href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/)?.[1].replace(/&amp;/g, '&'); // the look of the letters; the app works without them too
     if (css) try { const t = await (await add(css)).text(); await Promise.all([...new Set([...t.matchAll(/url\((https:[^)]+)\)/g)].map(m => m[1]))].map(f => add(f))); } catch (e) { /* next time */ }
