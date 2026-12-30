@@ -117,7 +117,7 @@ textarea{min-height:76px}
 label{display:block;font-size:14px;font-weight:600;color:var(--muted)}
 label>input,label>select,label>textarea{margin-top:5px;color:var(--ink);font-weight:400}
 .chk{display:flex;gap:10px;align-items:center;font-weight:500;font-size:15px;color:var(--ink);min-height:36px}.chk input{width:20px;height:20px;min-height:0;margin:0;flex:none}
-.card{background:var(--panel);border-radius:20px;padding:22px;box-shadow:var(--shadow)}
+.card{background:var(--panel);border-radius:20px;padding:var(--cp,22px);box-shadow:var(--shadow)}
 @media(max-width:600px){.card{padding:18px}}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
 .card .seg{margin:0 0 14px}.card .seg button{min-height:38px;padding:0 14px;font-size:14px}
@@ -637,7 +637,7 @@ fieldset.pair{grid-template-columns:repeat(2,minmax(0,1fr))}.hint{margin:-4px 0 
 .soc button{flex:0 1 auto;aspect-ratio:1}@media(max-width:1279px){.soc button{height:auto}}
 
 /* ---------- no internet ---------- */
-#net{padding-top:12px}#net+main{padding-top:12px!important}
+#net{padding-top:12px}#net:not([hidden])+main{padding-top:12px!important}
 .netb{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--green);border-radius:16px;padding:10px 12px 10px 14px}.netb.off{border-left-color:var(--gold)}
 .netb p{margin:0;flex:1;line-height:1.35;font-size:14px}.netb b{display:block;font-size:15px}.netb span{color:var(--muted)}.netb .sm{flex:none}
 .netl{display:grid;gap:8px;max-height:50vh;overflow:auto}.netl>div{display:flex;gap:10px;align-items:center;background:var(--soft);border-radius:14px;padding:10px 14px}.netl p{margin:0;flex:1}.netl b,.netl span,.netl em{display:block}.netl span{color:var(--muted);font-size:14px}.netl em{color:var(--red);font-style:normal;font-size:14px}
@@ -653,3 +653,21 @@ fieldset.pair{grid-template-columns:repeat(2,minmax(0,1fr))}.hint{margin:-4px 0 
 .nout .nopen{grid-template-columns:minmax(0,1fr)}.nout{opacity:.85}
 @media(max-width:380px){body:has(.mzdock) #toast{bottom:calc(205px + env(safe-area-inset-bottom))}body:has(.mzdock .mzauto) #toast{bottom:calc(260px + env(safe-area-inset-bottom))}}
 .nwrap{background:var(--panel);border-radius:26px;overflow:hidden;box-shadow:var(--shadow)}.nwrap>.nt{border-radius:0;box-shadow:none;margin:0}.nwrap>.nact{margin:0;padding:10px 14px}.nact .sm{border:1px solid var(--line)}
+
+/* ---------- room to breathe, on every size ---------- */
+/* the register: nothing may be wider than its part */
+.rh{grid-template-columns:minmax(0,1fr)}.rh .ppill{width:auto;justify-self:start;flex-wrap:wrap;gap:2px 7px;border-radius:16px}.rh .ppill b{white-space:nowrap}
+.alert,.card.pwreq{padding:18px 22px}.card.pwreq+.lead{margin-top:20px}.lead{max-width:80ch;text-wrap:pretty}
+.avs .av{margin-left:-4px;font-size:11.5px;letter-spacing:-.02em}
+.quiet{color:var(--muted)}.fb .nact{margin-top:14px}
+.row select[data-move]{flex:0 0 132px;width:132px}
+.fcols,.prof{align-items:stretch}
+.feerow .grow{flex-basis:118px}
+.annh>.bar .sm:not(.pri){background:var(--panel);box-shadow:var(--shadow)}
+.mzstart>b+.chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:1 1 300px}.mzstart>b+.chips button{padding-inline:6px}.mzstart>b+.chips:has(>:last-child:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(min-width:700px){.newaw{grid-template-columns:118px minmax(0,1fr) auto}.newaw .ok{grid-column:auto;justify-self:end}.fmon{grid-template-columns:repeat(6,minmax(0,1fr));max-width:none}}
+@media(min-width:700px) and (max-width:1279px){.ngal{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:699px){.alert,.card.pwreq{padding:16px 18px}.item .main b,.item:has(.prg) .main span:not(.pill){white-space:normal;overflow-wrap:break-word}}
+/* laptops: air above the first line. Large screens: use more of the width, with larger gaps */
+@media(min-width:1280px){.regw{gap:24px}}
+@media(min-width:1600px){#app{grid-template-columns:280px minmax(0,1fr)}.wrap{max-width:1320px;padding:0 40px}main{padding-block:44px 80px!important}.grid,.prof,.fcols,.duo{gap:22px}:root{--cp:26px}.grid.cg{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}.ngal{grid-template-columns:repeat(8,minmax(0,1fr))}nav a{min-height:48px;font-size:16px}}

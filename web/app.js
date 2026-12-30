@@ -852,15 +852,15 @@ function fbItem(f, opts = {}){
   const to = f.audience === 'teacher' ? 'To ' + esc(tch(f.teacher_id)?.name || 'the teacher') + ' (principal can read)' : 'Private to the principal' + (f.teacher_id && isP() ? ' · about ' + esc(tch(f.teacher_id)?.name || 'a teacher') : '');
   const kid = f.student_id && stu(f.student_id) ? ' · about ' + esc(stu(f.student_id).name.split(' ')[0]) : '';
   return `<div class="card fb ${isP() && !f.read_at ? 'unread' : ''} ${f.audience === 'principal' ? 'private' : ''}" style="margin-bottom:10px"><div class="bar" style="margin:0"><div class="grow"><b>${esc(who)}</b> ${f.rating ? `<span class="stars">${'★'.repeat(f.rating)}${'☆'.repeat(5-f.rating)}</span>` : ''}<br><span class="muted">${to}${kid} · ${esc(nice(String(f.created_at).slice(0,10)))}</span></div>
-    ${isP() && !f.read_at ? `<button class="sm" data-a="fbRead" data-fid="${esc(f.id)}">Mark as read</button>` : ''}${isP() ? `<button class="sm dang" data-a="fbDel" data-fid="${esc(f.id)}">Delete</button>` : ''}</div><p style="margin:10px 0 0;white-space:pre-wrap">${esc(f.message)}</p></div>`;
+    </div><p style="margin:10px 0 0;white-space:pre-wrap">${esc(f.message)}</p>${isP() ? `<div class="nact">${!f.read_at ? `<button class="sm" data-a="fbRead" data-fid="${esc(f.id)}">Mark as read</button>` : ''}<button class="sm dang" data-a="fbDel" data-fid="${esc(f.id)}">Delete</button></div>` : ''}</div>`;
 }
 function vFeedback(){
   if (isT()) {
     const got = D.feedback.filter(f => f.audience === 'teacher'), sent = D.feedback.filter(f => f.sender_id === me.id);
     return `<div class="bar"><h2 class="grow">Messages</h2><button class="pri" data-a="feedback">Private message to principal</button></div>
     <h3>From parents</h3><p class="muted" style="margin-top:-6px">Parents' feedback to you. The principal can also read these.</p>
-    ${got.map(f => fbItem(f, { parentLabel: true })).join('') || '<p class="muted">No messages from parents yet.</p>'}
-    <h3 style="margin-top:20px">Sent by you to the principal</h3>${sent.map(f => fbItem(f)).join('') || '<p class="muted">Nothing sent yet.</p>'}`;
+    ${got.map(f => fbItem(f, { parentLabel: true })).join('') || '<div class="card quiet">No messages from parents yet.</div>'}
+    <h3 style="margin-top:20px">Sent by you to the principal</h3>${sent.map(f => fbItem(f)).join('') || '<div class="card quiet">Nothing sent yet.</div>'}`;
   }
   const ft = ui.fbT && tch(ui.fbT) ? ui.fbT : '', fa = ui.fbA || '';
   const rows = D.feedback.filter(f => (!ft || f.teacher_id === ft) && (!fa || (fa === 'private' ? f.audience === 'principal' : f.audience === 'teacher')));

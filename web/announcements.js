@@ -62,13 +62,14 @@ window.makeAnnouncements = ({ sb, $, esc, q, toast, D, ui, setUi, field, select,
   const full = r => NT.has(r.design) ? `<div class="nwrap">${NT.card(r, helpFoot(r))}<div class="nact">${A.open === r.id && !isNew(r) ? '<button type="button" class="sm" data-ann="shut">Close</button>' : ''}${bin(r)}</div></div>` : `<div class="card ann"><h3>From the principal</h3>${item(r)}</div>`;
   const small = r => A.open === r.id ? full(r) : `<div class="card nrow"><button type="button" class="nopen" data-ann="open" data-id="${esc(r.id)}">${NT.has(r.design) ? NT.tile(r.design) : '<span class="nmini nplain" aria-hidden="true"><i></i><i></i><i></i></span>'}<span><small>${esc(when(r.created_at))}</small><b dir="auto">${esc(r.title || (NT.has(r.design) ? NT.designs[r.design].name : r.message.slice(0, 90)))}</b></span></button><div class="nact"><button type="button" class="sm" data-ann="open" data-id="${esc(r.id)}">See</button>${bin(r)}</div></div>`;
 
+  const loose = r => isNew(r) && !NT.has(r.design); // new plain ones share one card
   // Home page of teachers, students and parents: everything new, or else the latest one.
   function home(){
     if (isP() || !A.rows.length) return '';
     const kept = A.rows.filter(r => !gone(r)), out = A.rows.filter(gone), fresh = kept.filter(isNew), just = kept.filter(r => isNew(r) || A.just.has(r.id)), show = A.all ? kept : just.length ? just : kept.slice(0, 1), more = kept.length - show.length;
     const btns = [fresh.length > 1 ? '<button class="sm" data-ann="seen">I have read all of these</button>' : '', A.all ? '<button class="sm" data-ann="all">Show fewer</button>' : more ? `<button class="sm" data-ann="all">Earlier announcements (${more})</button>` : '',
       out.length && (A.all || !kept.length) ? `<button class="link" data-ann="bin">${A.bin ? 'Hide discarded' : `Discarded announcements (${out.length})`}</button>` : ''].join('');
-    return `<section class="annh" role="status">${show.map(r => isNew(r) ? full(r) : small(r)).join('')}${btns ? `<div class="bar">${btns}</div>` : ''}
+    return `<section class="annh" role="status">${show.filter(r => !loose(r)).map(r => isNew(r) ? full(r) : small(r)).join('')}${show.some(loose) ? `<div class="card ann"><h3>From the principal</h3>${show.filter(loose).map(item).join('')}</div>` : ''}${btns ? `<div class="bar">${btns}</div>` : ''}
      ${A.bin && out.length && (A.all || !kept.length) ? out.map(r => `<div class="card nrow nout"><div class="nopen"><span><small>${esc(when(r.created_at))}</small><b dir="auto">${esc(r.title || r.message.slice(0, 90))}</b></span></div><div class="nact"><button type="button" class="sm" data-ann="back" data-id="${esc(r.id)}">Put back</button></div></div>`).join('') : ''}</section>`;
   }
 
