@@ -7,6 +7,8 @@
 <title>Alzua-lil-ilm</title>
 <meta name="description" content="Alzua-lil-ilm Quran and hifz academy: student progress, sabaq, sabqi, manzil and awards.">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta property="og:title" content="Alzua-lil-ilm Quran academy">
 <meta property="og:description" content="Celebrating our students' Quran journey: hifz, revision, tarjama and writing.">
 <meta property="og:image" content="https://beamsacademy.netlify.app/og.png">
@@ -32,6 +34,7 @@
  <nav id="nav"></nav>
 </header>
 <div id="page">
+<div class="wrap" id="net" hidden></div>
 <main class="wrap" id="main"></main>
 <footer class="wrap" id="foot" hidden><a href="#credits">Credits</a></footer>
 </div>
@@ -39,7 +42,8 @@
 <dialog id="dlg"></dialog>
 <div id="toast"></div>
 <script src="config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="vendor/supabase-2.119.2.js"></script>
+<script src="offline.js"></script>
 <script src="mushaf.js"></script>
 <script src="words.js"></script>
 <script src="listen.js"></script>

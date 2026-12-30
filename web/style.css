@@ -635,3 +635,11 @@ fieldset.pair{grid-template-columns:repeat(2,minmax(0,1fr))}.hint{margin:-4px 0 
  .fnav button{flex:none}
 }
 .soc button{flex:0 1 auto;aspect-ratio:1}@media(max-width:1279px){.soc button{height:auto}}
+
+/* ---------- no internet ---------- */
+#net{padding-top:12px}#net+main{padding-top:12px!important}
+.netb{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--green);border-radius:16px;padding:10px 12px 10px 14px}.netb.off{border-left-color:var(--gold)}
+.netb p{margin:0;flex:1;line-height:1.35;font-size:14px}.netb b{display:block;font-size:15px}.netb span{color:var(--muted)}.netb .sm{flex:none}
+.netl{display:grid;gap:8px;max-height:50vh;overflow:auto}.netl>div{display:flex;gap:10px;align-items:center;background:var(--soft);border-radius:14px;padding:10px 14px}.netl p{margin:0;flex:1}.netl b,.netl span,.netl em{display:block}.netl span{color:var(--muted);font-size:14px}.netl em{color:var(--red);font-style:normal;font-size:14px}
+.gnet{margin:0;background:var(--gold2);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:14px}
+.netk{display:flex;gap:8px;flex:none}@media(max-width:480px){.netk{flex-direction:column;gap:6px}.netk .sm{min-height:36px;padding-block:4px}}

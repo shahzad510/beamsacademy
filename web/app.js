@@ -17,7 +17,8 @@ if (!C.SUPABASE_URL || !C.SUPABASE_KEY || !window.supabase) {
   $('#load').textContent = !window.supabase ? 'Could not load. Check your internet and refresh.' : 'Setup needed: add the Supabase URL and key in config.js.';
   throw new Error('not configured');
 }
-const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+const off = window.makeOffline({ url: C.SUPABASE_URL, key: C.SUPABASE_KEY }); // working without internet (offline.js)
+const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { global: { fetch: off.fetch }, auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 
 /* ---------- state ---------- */
 let mz = null;             // the 16-line Quran (mushaf.js)
@@ -221,7 +222,7 @@ function showSignIn(tab){
    <button class="pri">Sign in</button>
    ${tab==='staff' ? '<p style="margin:0"><button type="button" class="link" id="toSignUp">New here? Create an account</button> · <button type="button" class="link" id="toForgot">Forgot password</button></p>' : '<p style="margin:0"><button type="button" class="link" id="toForgot">Forgot PIN</button></p>'}
   </form>`);
-  $('#lu').focus();
+  $('#lu').focus(); netBar();
   $('#lf').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { try{localStorage.setItem('zia-login-tab', b.dataset.tab);}catch(e){} showSignIn(b.dataset.tab); });
   $('#lf').querySelectorAll('[data-oauth]').forEach(b => b.onclick = () => sb.auth.signInWithOAuth({ provider: b.dataset.oauth, options: { redirectTo: location.origin + location.pathname } }));
   if ($('#toSignUp')) $('#toSignUp').onclick = showSignUp;
@@ -232,12 +233,15 @@ function showSignIn(tab){
     if (!u || !p) { err.textContent = 'Please fill in both boxes.'; return; }
     const uname = !u.includes('@') ? u : '';
     if (tab === 'student' && uname) u = u + '@' + C.KID_DOMAIN; else if (uname) u = u + '@' + STAFF;
-    let { error } = await sb.auth.signInWithPassword({ email: u, password: p });
-    if (error && uname && /invalid/i.test(error.message)) {
+    const b = $('#lf button.pri'); b.disabled = true; b.textContent = 'Signing in…';
+    off.expect(u, p); let { error } = off.down && !await off.probe(5000) ? { error: { message: off.NONE } } : await sb.auth.signInWithPassword({ email: u, password: p });
+    if (error && off.down) { // no internet: the password opens what was kept on this device
+      off.expect(); const r = await off.unlock(u, p); if (r.ok) { start(); return; } error = { message: r.why === 'wrong' ? 'invalid' : r.why }; }
+    else if (error && uname && /invalid/i.test(error.message)) {
       // Someone who added their own email still signs in with their username.
       try { const r = await callLogin({ action: 'username_login', username: uname, pin: p }); if (r?.session) ({ error } = await sb.auth.setSession(r.session)); } catch (e) { /* keep the first error */ }
     }
-    if (error) { err.textContent = /invalid/i.test(error.message) ? (tab==='student' ? 'Username or PIN is wrong.' : 'Username, email or password is wrong.') : /confirm/i.test(error.message) ? 'Please open the link in the email we sent you first.' : error.message; $('#lp').value=''; $('#lp').focus(); }
+    if (error) { off.expect(); b.disabled = false; b.textContent = 'Sign in'; err.textContent = /invalid/i.test(error.message) ? (tab==='student' ? 'Username or PIN is wrong.' : 'Username, email or password is wrong.') : /confirm/i.test(error.message) ? 'Please open the link in the email we sent you first.' : error.message; $('#lp').value=''; $('#lp').focus(); }
   };
 }
 function showSignUp(){
@@ -275,7 +279,7 @@ function showForgot(tab){
 function showNewPassword(){
   gate(`<form class="login" id="nf"><h2>Choose a new password</h2><label>New password (8 or more characters)<input id="np" type="password" autocomplete="new-password"></label><p class="err" id="le"></p><button class="pri">Save password</button></form>`);
   $('#nf').onsubmit = async e => { e.preventDefault(); const pw = $('#np').value; if (pw.length < 8) { $('#le').textContent = 'Password must be 8 or more characters.'; return; }
-    const { error } = await sb.auth.updateUser({ password: pw }); if (error) $('#le').textContent = error.message; else { toast('Password changed'); start(); } };
+    const { error } = await sb.auth.updateUser({ password: pw }); if (error) $('#le').textContent = error.message; else { off.password(pw); toast('Password changed'); start(); } };
 }
 
 /* ---------- session ---------- */
@@ -293,7 +297,8 @@ async function start(){
       gate(`<div class="login"><h2>Account not ready</h2><p>Please try again in a minute. If it keeps happening, send this to whoever set up the app:</p><p class="err">${esc(why)}</p><button class="pri" id="rt">Try again</button><button id="so">Sign out</button></div>`);
       $('#so').onclick = signOut; $('#rt').onclick = () => { starting = false; start(); }; return; }
     me = prof;
-    if (me.role === 'pending') {
+    if (await off.tooOld()) { me = null; gate('<div class="login"><h2>Please connect to the internet</h2><p>This device has not been online for a long time. Connect it once, then you can go on without internet again.</p><button class="pri" onclick="location.reload()">Try again</button></div>'); return; }
+    if (me.role === 'pending') { off.forget();
       gate(`<div class="login"><h2>Assalamu alaikum${me.full_name?', '+esc(me.full_name):''}</h2><p>Your account is made. The principal needs to approve it before you can see students. Please check back later.</p><button class="pri" id="rf">Check again</button><button id="so">Sign out</button></div>`);
       $('#rf').onclick = () => { starting = false; start(); }; $('#so').onclick = signOut; return;
     }
@@ -308,13 +313,14 @@ async function start(){
     $('#splash').hidden = true; $('#app').hidden = false;
     const want = ui.route && allowed(ui.route) ? ui.route : home();
     if (location.hash.slice(1) !== want) location.hash = want; else render();
-    mz.flush();
+    netBar(); mz.flush(); getReady();
     if (session.user.user_metadata?.temp_password && !sessionStorage.getItem('zia-pw-later')) changePassword(true);
   } catch (e) { console.error(e); gate(`<div class="login"><h2>Could not load</h2><p>${esc(e.message||e)}</p><button class="pri" onclick="location.reload()">Try again</button></div>`); }
   finally { starting = false; }
 }
 function whoPic(name){ const x = isS() ? stu(me.student_id) : isT() ? tch(me.teacher_id) : null; $('#whoAv').outerHTML = av(name, x?.photo).replace('<span', '<span id="whoAv"'); }
-async function signOut(){ saveUi(); mz.reset(); words.reset(); lsn.drop(); fees.reset(); ann.reset(); await sb.auth.signOut(); me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
+async function signOut(){ if (off.list().length && off.down && !window.confirm('What you saved is on this device and has not been sent yet. It stays here, and is sent when you sign in again on this device with internet. Sign out?')) return;
+  saveUi(); mz.reset(); words.reset(); lsn.drop(); fees.reset(); ann.reset(); if (!await off.leave()) { await sb.auth.signOut({ scope: 'local' }).catch(() => {}); localStorage.removeItem(sb.auth.storageKey); } me = null; ui = {}; history.replaceState(null,'',location.pathname); showSignIn(); }
 $('#signOut').onclick = signOut;
 $('#myPw').onclick = () => changePassword(false);
 function changePassword(first){
@@ -332,6 +338,7 @@ function changePassword(first){
      }
      if (emChanged) { const r = await callLogin({ action: 'set_my_email', email: em }); me.email = r.email || me.email; }
      if (pw) { const { error } = await sb.auth.updateUser({ password: pw, data: { temp_password: false } });
+       if (!error) off.password(pw);
        if (error) return /different/i.test(error.message) ? `Please choose a ${what} that is different from the old one.` : error.message; }
      toast(pw && emChanged ? `Your new ${what} and email are saved` : pw ? `Your new ${what} is saved` : em ? 'Your email is saved' : 'Your email is removed');
      if (emChanged) { const { data } = await sb.from('profiles').select('*').eq('id', me.id).single(); if (data) me = data; } });
@@ -802,6 +809,7 @@ function notesCard(id){
 const NOTESALL = new Set();
 async function saveNote(sid, date, text){
   text = (text || '').trim();
+  if (off.down) { keepHere([off.note(sid, date, text)]); return; }
   if (text) await q(sb.from('daily_notes').upsert({ student_id: sid, note_date: date, note: text, updated_at: new Date().toISOString() }, { onConflict: 'student_id,note_date' }), 'Saving note');
   else await q(sb.from('daily_notes').delete().eq('student_id', sid).eq('note_date', date), 'Removing note');
 }
@@ -882,6 +890,7 @@ function vRegister(){
       loadHeard(kids.map(k => k.id), date),
     ]).then(([a, b, nt, pp]) => {
       REG.prev = {}; for (const x of pp.data || []) (REG.prev[x.student_id] = REG.prev[x.student_id] || []).push(x.portions);
+      REG.base = Object.fromEntries((a.data || []).map(x => [x.student_id, toRow(x.student_id, fromRow(x))]));
       REG.rows = {}; REG.dirty = new Set(); REG.notes = {}; REG.noteDirty = new Set(); REG.key = key; REG.loading = false;
       for (const n of nt.data || []) REG.notes[n.student_id] = n.note;
       for (const k of kids) { const prev = (b.data||[]).find(x => x.student_id === k.id); REG.rows[k.id] = { date, status: 'present', sabaqPara: prev?.sabaq_para ?? null }; }
@@ -908,7 +917,7 @@ const regPick = (cl, cid, date) => `<select id="regClass" aria-label="Class">${c
 const PENS = [['mistake', 'Mistakes', 'mistake', 'mistakes'], ['atkan', 'Stops (atkan)', 'stop', 'stops'], ['tajweed', 'Tajweed', 'tajweed', 'tajweed']];
 async function loadHeard(ids, date){
   REG.heard = {}; if (!quranOn() || !ids.length) return;
-  const { data } = await sb.from('recitations').select('*,word_marks(kind)').in('student_id', ids).eq('lesson_date', date).then(r => r, () => ({}));
+  const { data } = await sb.from('recitations').select('*,word_marks(*)').in('student_id', ids).eq('lesson_date', date).then(r => r, () => ({}));
   const got = (data || []).map(r => ({ ...r, marks: r.word_marks || [] })), late = (mz.queued?.() || []).filter(r => r.lesson_date === date && ids.includes(r.student_id) && !got.some(g => g.id === r.id)).map(r => ({ ...r, heard_role: isP() ? 'principal' : 'teacher' }));
   for (const r of [...got, ...late]) (REG.heard[r.student_id] = REG.heard[r.student_id] || []).push(r);
 }
@@ -936,14 +945,20 @@ function regPart(sid, x, a, date){
    <div class="stw"><div class="steps ${g === 1 ? 'low' : ''}" role="group" aria-label="${name}: how well">${[1, 2, 3, 4].map(n => `<button type="button" class="${g >= n ? 'on' : ''}" aria-pressed="${g === n}" data-reg="${id}" data-k="${key}" data-v="${n}" title="${GR[n]}" aria-label="${GR[n]}"><i></i></button>`).join('')}</div><p>${g || (cal && x.writingDone) ? `<span class="gw ${g === 1 ? 'weak' : ''}">${g ? GR[g] : 'Written'}</span>` : '<span>Weak</span><span>Excellent</span>'}</p></div></div>`;
 }
 function regCount(){ return new Set([...REG.dirty, ...(REG.noteDirty || [])]).size; }
+/* The lessons of one day. With no internet they wait on this device, with what was there before (see offline.js). */
+async function saveLessons(rows, base, what){
+  if (!off.down) { const { error } = await sb.from('lessons').upsert(rows, { onConflict: 'student_id,lesson_date' }); if (!error) return; if (!off.down) { toast(what + ': ' + error.message); throw error; } }
+  keepHere(rows.map(r => off.lesson(r, base?.[r.student_id])));
+}
+function keepHere(items){ if (!off.keep(items)) { toast('This device is out of storage, so it could not be saved.'); throw new Error('storage'); } netBar(); }
 async function saveRegister(){
   const ids = [...REG.dirty], nids = [...(REG.noteDirty || [])]; if (!ids.length && !nids.length) return;
   const rows = ids.map(sid => { const x = REG.rows[sid]; return toRow(sid, { ...x, date: REG.date || today() }); });
   for (const r of rows) for (const k in r) if (r[k] === undefined) r[k] = null;
   const b = $('#regSave'); if (b) { b.disabled = true; b.textContent = 'Saving…'; }
-  try { if (rows.length) await q(sb.from('lessons').upsert(rows, { onConflict: 'student_id,lesson_date' }), 'Saving register');
+  try { if (rows.length) await saveLessons(rows, REG.base, 'Saving register');
     for (const sid of nids) await saveNote(sid, REG.date || today(), REG.notes[sid]);
-    const n = new Set([...ids, ...nids]).size; toast(`Saved ${n} student${n>1?'s':''}`); for (const sid of nids) delete D.lessons[sid]; REG.key = ''; for (const sid of ids) delete D.lessons[sid]; await loadAll(); render(); }
+    const n = new Set([...ids, ...nids]).size; toast(off.down ? `No internet. Saved ${n} student${n>1?'s':''} on this device, and sent when it returns.` : `Saved ${n} student${n>1?'s':''}`); for (const sid of nids) delete D.lessons[sid]; REG.key = ''; for (const sid of ids) delete D.lessons[sid]; await loadAll(); render(); }
   catch (e) { if (b) { b.disabled = false; b.textContent = 'Save'; } }
 }
 
@@ -1245,7 +1260,7 @@ function recordForm(sid, date){
      if (d.calligraphy != null) d.calligraphy = Math.min(10, d.calligraphy);
      d.revision = x.revision ?? null; d.callNote = x.callNote ?? null;
      if (x.id && date !== d.date) { d.counts = { mistakes: x.mistakes ?? null, atkan: x.atkan ?? null, tajweed: x.tajweed ?? null }; await q(sb.from('lessons').delete().eq('id', x.id), 'Saving'); } // moved to another day: the counts go along
-     await q(sb.from('lessons').upsert(toRow(sid, d), { onConflict: 'student_id,lesson_date' }), 'Saving lesson');
+     await saveLessons([toRow(sid, d)], { [sid]: x.id && date === d.date ? toRow(sid, x) : null }, 'Saving lesson');
      const had = (D.notes[sid] || []).find(n => n.note_date === d.date); if ((pnote || '').trim() || had) await saveNote(sid, d.date, pnote); },
    x.id ? () => q(sb.from('lessons').delete().eq('id', x.id), 'Deleting') : null);
   PT.wire(dlg);
@@ -1422,10 +1437,50 @@ $('#main').addEventListener('change', async e => {
   const mv = e.target.dataset.move;
   if (mv && isP()) { await q(sb.from('students').update({ class_id: e.target.value || null }).eq('id', mv), 'Moving student'); toast((stu(mv)?.name || 'Student') + ' moved'); await refresh(); }
 });
+/* ---------- with and without internet ---------- */
+/* The strip on top: no internet, and what is still waiting to be sent. */
+const SES = { sabaq: 'Sabaq', sabqi: 'Sabqi', manzil: 'Manzil', test: 'Test' };
+const waitName = r => r.results ? 'Revision test' : r.t === 'lesson' ? 'Register' : r.t === 'note' ? 'Note for parents' : `${SES[r.session]} on the Quran`;
+function waitList(){ const out = [], seen = new Set(); for (const r of off.list()) { const k = r.marks ? r.student_id + r.session + r.heard_at : r.id; if (seen.has(k)) continue; seen.add(k); out.push(r); } return out; }
+function netBar(){
+  const el = $('#net'); if (!el) return; const n = me ? waitList().length : 0, bad = me && !off.down && off.list().some(r => off.why[r.id]);
+  const at = off.at ? new Date(off.at) : null, when = at ? `${ymd(at) === today() ? 'today' : nice(ymd(at)).replace(/^Yesterday/, 'yesterday')} at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
+  el.hidden = !me || !(off.down || n);
+  el.innerHTML = el.hidden ? '' : `<div class="netb ${off.down ? 'off' : ''}" role="status"><p><b>${off.down ? 'No internet' : bad ? 'Not sent yet' : 'Sending'}</b><span>${n ? `${plural(n, 'thing')} saved on this device${off.down ? ', sent when the internet is back.' : bad ? ' could not be sent.' : '.'}` : isT() || isP() ? 'You can go on listening and filling the register.' : `You see what was saved here${when ? ' ' + when : ''}.`}</span></p><span class="netk">${n ? '<button type="button" class="sm" id="netW">See</button>' : ''}${off.down ? '<button type="button" class="sm" id="netT">Try now</button>' : ''}</span></div>`;
+  if ($('#netW')) $('#netW').onclick = waitSheet;
+  if ($('#netT')) $('#netT').onclick = async e => { e.target.disabled = true; e.target.textContent = 'Trying…'; if (!await off.probe()) toast('Still no internet.'); netBar(); };
+  const g = $('#gateBox .login'); if (g && $('#lf')) { let p = $('#gnet'); if (!p) { p = document.createElement('p'); p.id = 'gnet'; p.className = 'gnet'; g.querySelector('h2')?.after(p) || g.prepend(p); }
+    const o = off.others(); p.textContent = [off.down ? 'No internet. You can still sign in to an account that was used on this device before.' : '', o ? `${plural(o, 'thing')} saved on this device ${o > 1 ? 'are' : 'is'} waiting. Sign in with internet to send ${o > 1 ? 'them' : 'it'}.` : ''].filter(Boolean).join(' '); p.hidden = !p.textContent; }
+}
+function waitSheet(){
+  const rows = waitList(); if (!rows.length) { dlg.close(); return; }
+  dlg.innerHTML = `<form method="dialog"><h3>Saved on this device</h3><p class="full muted" style="margin:0">These are sent by themselves when there is internet. Do not clear this browser's data before that.</p>
+   <div class="full netl">${rows.map(r => `<div><p><b>${esc(stu(r.student_id)?.name || 'Student')}</b><span>${waitName(r)}, ${esc(nice(r.date || r.lesson_date || r.tested_on))}</span>${off.why[r.id] ? `<em>${esc(off.why[r.id])}</em>` : ''}</p>${off.why[r.id] ? `<button type="button" class="sm dang" data-drop="${esc(r.id)}">Throw away</button>` : ''}</div>`).join('')}</div>
+   <div class="acts">${off.down ? '' : '<button type="button" id="netS">Send now</button>'}<button class="pri">Close</button></div></form>`;
+  if ($('#netS')) $('#netS').onclick = async () => { $('#netS').disabled = true; await mz.flush(); netBar(); waitSheet(); };
+  dlg.querySelector('.netl').onclick = e => { const b = e.target.closest('[data-drop]'); if (!b) return; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again'; return; } const r = off.list().find(x => x.id === b.dataset.drop); for (const x of off.list()) if (x.id === r.id || (r.marks && x.marks && x.heard_at === r.heard_at && x.student_id === r.student_id && x.session === r.session)) off.drop(x.id); netBar(); waitSheet(); };
+  if (!dlg.open) dlg.showModal();
+}
+/* The internet is back: send what waits, then show the newest. Someone who is listening or typing is not interrupted. */
+async function netBack(){
+  if (!me) { if ($('#lf')) netBar(); return; }
+  const { data: p } = await sb.from('profiles').select('*').eq('id', me.id).single(); if (!me || off.down) return;
+  if (p && p.role !== me.role) { location.reload(); return; }
+  await mz.flush(); if (!me || off.down) return;
+  if (route.startsWith('q-') || dlg.open || regCount()) await loadAll(); else { REG.key = ''; await refresh(); }
+  getReady();
+}
+/* A little after signing in, everything needed without internet is fetched. */
+let readyT = 0;
+function getReady(){
+  clearTimeout(readyT); readyT = setTimeout(async () => { if (!me || off.down) return; const id = me.id, ids = D.students.filter(s => s.status === 'active').map(s => s.id);
+    try { if (await off.prepare(ids, !isS(), quranOn() ? mz.keepAll : async () => {}) && me?.id === id) toast('This device is ready. The app now also works without internet.'); } catch (e) { console.warn(e); } }, 2500);
+  off.known([me.email, me.username && me.username + '@' + (isS() ? C.KID_DOMAIN : STAFF), me.username]);
+}
 share = window.makeShare({ $, esc, toast, dlg, longDay, pic });
 fees = window.makeFees({ pic, sb, $, esc, toast, q, D, ui: () => ui, setUi, stu, cls, demoTag, field, select, num, clean, open, dlg, me: () => me, isP, isS, isPa, ymd, today, render: () => render(), refresh, nice, av, share, plural });
 ann = window.makeAnnouncements({ sb, $, esc, q, toast, D, ui: () => ui, setUi, field, select, clean, open, dlg, isP, ymd, today, isHome: () => route === home() || route === 'announcements', render: () => render(), refresh, me: () => me, av, NT: window.makeNotices({ esc, emb, medal: t => { const a = { title: t, kind: 'other' }; return acad(a) || spec(a).length ? awArt(a) : emb.emblem('crown', 3); } }) });
-mz = window.makeMushaf({ sb, $, esc, toast, today, stu, dlg, canMark: canHear, isP, canTest: () => !!D.hearOn, portionOf: (a, b) => PT.ready() ? PT.byPages(PT.printed(a), PT.printed(b)) : null, userId: () => me?.id, rerender: () => render(),
+mz = window.makeMushaf({ off, netBar, sb, $, esc, toast, today, stu, dlg, canMark: canHear, isP, canTest: () => !!D.hearOn, portionOf: (a, b) => PT.ready() ? PT.byPages(PT.printed(a), PT.printed(b)) : null, userId: () => me?.id, rerender: () => render(),
   backTo: sid => isS() ? 'me' : 's-' + sid,
   afterSave: async sids => {
     for (const sid of sids) { delete D.lessons[sid]; delete MK[sid]; lsn.drop(sid); }
@@ -1442,5 +1497,6 @@ async function hearPage(sid, k){
 lsn = window.makeListen({ sb, $, esc, toast, D, mz, pic, dlg, today, nice, plural, stu, cls, av, lvl, gword, chip, isP, isT, canHear, startPage: hearPage, route: () => route, render: () => render(),
   students: () => D.students.filter(s => s.status === 'active' && (isP() || myClassIds().includes(s.class_id))),
   toRegister: sid => { REG.sid = sid; REG.date = today(); REG.key = ''; setUi('regClass', stu(sid).class_id); return 'register'; } });
+off.start(sb, { change: () => { netBar(); }, back: netBack, out: async () => { if (!me) return; me = null; await off.leave(); localStorage.removeItem(sb.auth.storageKey); dlg.close(); showSignIn(); toast('Please sign in again. Nothing saved on this device is lost.'); } });
 start();
 }

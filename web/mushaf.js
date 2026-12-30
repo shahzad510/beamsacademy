@@ -1,7 +1,7 @@
 /* 16-line Quran: reading, marking mistakes, and practice at home.
    app.js calls window.makeMushaf(...) and gives it what it needs.
    The Quran files in web/quran/ are made by tools/build_quran.py. */
-window.makeMushaf = ({ isP = () => false, canTest = () => false, portionOf = () => null, sb, $, esc, toast, today, stu, dlg, userId, backTo, afterSave, rerender, canMark }) => {
+window.makeMushaf = ({ off, netBar = () => {}, isP = () => false, canTest = () => false, portionOf = () => null, sb, $, esc, toast, today, stu, dlg, userId, backTo, afterSave, rerender, canMark }) => {
 const KIND = { mistake: 'Mistake', atkan: 'Stop (atkan)', tajweed: 'Tajweed' };
 const SES = { sabaq: 'Sabaq', sabqi: 'Sabqi', manzil: 'Manzil', test: 'Test' };
 const sessions = () => Object.entries(SES).filter(([k]) => k !== 'test' || canTest());
@@ -87,20 +87,21 @@ const weak = sid => Object.fromEntries(Object.entries(marked(sid)).filter(([, m]
 /* ---------- saving, also with no internet ---------- */
 let sending = false;
 async function flush(){
-  if (sending || !userId() || !canMark()) return; sending = true;
+  if (sending || !userId() || off.down || !waiting()) return; sending = true;
   try {
-    let list = store.get(qKey()) || [], sent = new Set();
+    let list = store.get(qKey()) || [], sent = new Set(), kept = 0; netBar();
     for (const r of list) {
-      const { error } = r.results ? await sb.from('mark_tests').upsert(r, { onConflict: 'id', ignoreDuplicates: true }) : await sb.rpc('save_recitation', { r });
-      if (error) { if (navigator.onLine) toast((r.results ? 'A revision test' : 'A recitation') + ' is not saved yet: ' + error.message); continue; }
+      const { error, kept: k } = r.t ? await off.send(r) : r.results ? await sb.from('mark_tests').upsert(r, { onConflict: 'id', ignoreDuplicates: true }) : await sb.rpc('save_recitation', { r });
+      if (error) { if (off.down || !userId()) break; off.why[r.id] = error.message; toast('Something is not sent yet: ' + error.message); continue; }
+      delete off.why[r.id]; kept += k || 0;
       sent.add(r.id); delete hist[r.student_id];
       store.set(qKey(), (store.get(qKey()) || []).filter(x => x.id !== r.id));
     }
+    if (kept) toast('Sent. Someone else had already filled some of the same places, so theirs were kept.');
     if (sent.size) await afterSave([...new Set(list.filter(r => sent.has(r.id)).map(r => r.student_id))]);
-  } catch (e) { /* stays in the list and is tried again */ } finally { sending = false; }
+  } catch (e) { /* stays in the list and is tried again */ } finally { sending = false; netBar(); }
 }
 const waiting = () => (store.get(qKey()) || []).length;
-addEventListener('online', flush);
 
 /* ---------- screens ---------- */
 function view(sid){
@@ -168,7 +169,6 @@ async function draw(){
    : teach ? `<div class="card mzstart"><b>Listen to ${first}</b><div class="chips">${sessions().map(([v, t]) => `<button class="pri" data-m="start" data-v="${v}">${t}</button>`).join('')}</div><span class="muted">Starts on this page.${isP() ? ' Saved as heard by the principal.' : ''}</span>${lastPages(me.sid, p)}</div>`
    : `<div class="card mzstart"><b>Test myself: hide</b><div class="chips">${HIDE.map((t, i) => `<button class="chip ${me.hide === i ? 'on' : ''}" data-m="hide" data-v="${i}" aria-pressed="${me.hide === i}">${t}</button>`).join('')}</div>
     <span class="muted" id="mzPeek">${peekText()}</span>${plan(me.sid).some(x => x.page === p) ? `<button data-m="done" data-p="${p}" class="${planDone(me.sid).includes(p) ? 'on' : ''}">${planDone(me.sid).includes(p) ? '✓ Revised today' : 'I have revised this page'}</button>` : ''}</div>`}
-  ${waiting() ? `<div class="alert" style="margin:12px 0 0"><b>${waiting()} recitation${waiting() > 1 ? 's or tests' : ' or test'} waiting to be sent.</b> <button class="sm" data-m="flush">Send now</button></div>` : ''}
   ${!rec && here.length ? `<p class="note">Highlighted words had mistakes before. They fade with each clean recitation and clear after ${CLEAN}, or when they are correct in a revision test.${teach ? ' Press and hold one to change or remove it.' : ''}</p>` : ''}
   ${teach && !rec && (hist[me.sid] || []).length ? `<details class="card" style="margin-top:12px"><summary>Recent recitations</summary>${hist[me.sid].slice(0, 8).map(r => `<div class="award"><div class="grow"><b>${SES[r.session]}</b>, ${r.from_page === r.to_page ? 'page ' + pn(r.from_page) : `pages ${pn(r.from_page)} to ${pn(r.to_page)}`}<br><span class="muted">${esc(r.lesson_date)}: ${r.mistakes} mistakes, ${r.atkan} stops${r.heard_role === 'principal' ? '. Heard by the principal' : ''}</span></div>${mayChange(r) ? `<button class="sm dang" data-m="del" data-id="${esc(r.id)}">Remove</button>` : ''}</div>`).join('')}</details>` : ''}`;
   fit(); zoomButtons(); $('#mzPages').scrollLeft = side;
@@ -319,7 +319,8 @@ function markMenu(k){
   f.onclick = async e => { const b = e.target.closest('[data-k]'); if (!b) return; const kind = b.dataset.k || null, note = f.note.value.trim();
     if (!old) { dlg.close(); mark([k], kind, p, note); return; }
     f.querySelectorAll('button').forEach(x => x.disabled = true);
-    const { error } = await sb.rpc('change_mark', { rid: old.recitation_id, s: old.surah, a: old.ayah, w: old.word, new_kind: kind, new_note: note });
+    const wait = off.list().find(x => x.id === old.recitation_id), at = m => m.surah === +old.surah && m.ayah === +old.ayah && m.word === +old.word;
+    const { error } = wait ? (off.swap(wait.id, x => ({ ...x, marks: kind ? x.marks.map(m => at(m) ? { ...m, kind, note } : m) : x.marks.filter(m => !at(m)) })), {}) : await sb.rpc('change_mark', { rid: old.recitation_id, s: old.surah, a: old.ayah, w: old.word, new_kind: kind, new_note: note });
     if (error) { $('#ferr').textContent = 'Not changed: ' + error.message; f.querySelectorAll('button').forEach(x => x.disabled = false); return; }
     dlg.close(); const sid = S.sid; delete hist[sid]; await afterSave([sid]); mount(); };
   dlg.showModal();
@@ -358,9 +359,9 @@ function finishDialog(){
       marks: ms.filter(([, m]) => m.page >= a && m.page <= b).map(([k, m]) => { const [surah, ayah, word] = k.split(':').map(Number); return { surah, ayah, word, page: m.page, kind: m.kind, note: m.note }; }) }));
     if (!store.set(qKey(), [...(store.get(qKey()) || []), ...rows])) { $('#ferr').textContent = 'This phone is out of storage, so it could not be saved.'; return; }
     dlg.close(); S.rec = null; store.set(dKey(S.sid), null); draw();
-    if (!navigator.onLine) toast('No internet. Saved on this phone and sent when it returns.');
-    const ret = S.ret; S.ret = '';
-    flush().then(() => { if (!waiting()) toast(isP() ? 'Saved as heard by the principal' : r.session === 'test' ? 'Test saved' : 'Recitation saved'); if (!$('#mz')) return; if (ret) location.hash = ret; else mount(); }); };
+    if (off.down) toast('No internet. Saved on this device and sent when it returns.'); netBar();
+    const ret = S.ret, r2 = { sid: S.sid }; S.ret = '';
+    flush().then(async () => { if (off.down) { netBar(); delete hist[r2.sid]; await afterSave([r2.sid]); } if (!waiting()) toast(isP() ? 'Saved as heard by the principal' : r.session === 'test' ? 'Test saved' : 'Recitation saved'); if (!$('#mz')) return; if (ret) location.hash = ret; else mount(); }); };
   dlg.showModal();
 }
 
@@ -490,7 +491,7 @@ main.addEventListener('click', async e => {
   if (a === 'retry') rerender(); if (a === 'finish') { finishDialog(); clock(); } if (a === 'flush') { await flush(); if ($('#mz')) mount(); }
   if (a === 'start') startRec(b.dataset.v);
   if (a === 'cancel') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to throw away these marks'; return; } S.rec = null; store.set(dKey(S.sid), null); draw(); }
-  if (a === 'del') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again'; return; } const sid = S.sid, { error } = await sb.rpc('delete_recitation', { rid: b.dataset.id }); if (error) { toast('Could not remove: ' + error.message); return; } delete hist[sid]; await afterSave([sid]); mount(); }
+  if (a === 'del') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again'; return; } const sid = S.sid, here = off.list().some(x => x.id === b.dataset.id), { error } = here ? (off.drop(b.dataset.id), netBar(), {}) : await sb.rpc('delete_recitation', { rid: b.dataset.id }); if (error) { toast('Could not remove: ' + error.message); return; } delete hist[sid]; await afterSave([sid]); mount(); }
 });
 main.addEventListener('change', e => { const k = e.target.dataset.l; if (k) store.set('zia-lis', { ...lisSet(), [k]: k === 'gap' ? e.target.checked : k === 'rep' ? +e.target.value : e.target.value }); if (k === 'qari' && S?.lis?.on) lisPlay(S.lis.k); else lisShow(); });
 
@@ -538,7 +539,7 @@ async function ayahWords(s, a, p){
 }
 /* a finished revision test goes through the same waiting list as a recitation, so it is safe with no internet */
 async function saveTest(row){ if (!store.set(qKey(), [...(store.get(qKey()) || []), row])) return false; await flush(); return true; }
-async function removeTest(sid, id){ const { error } = await sb.from('mark_tests').delete().eq('id', id); if (error) throw error; delete hist[sid]; }
+async function removeTest(sid, id){ const here = off.list().some(x => x.id === id), { error } = here ? (off.drop(id), netBar(), {}) : await sb.from('mark_tests').delete().eq('id', id); if (error) throw error; delete hist[sid]; }
 
 const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 const credits = () => `<div class="bar"><h2 class="grow">Credits</h2></div><div class="card"><h3>16-line Quran</h3>
@@ -571,7 +572,11 @@ function lay(p){
 }
 /* first and last page of a para */
 async function paraPages(n){ await getMeta(); return [meta.para[n - 1], (meta.para[n] || meta.pages + 1) - 1]; }
-return { paraPages, view, mount, card, place, lay, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, listen, half, queued: () => (store.get(qKey()) || []).filter(r => r.marks), loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
+/* Every page of the Quran is kept on this device, so it opens without internet. */
+async function keepAll(){ await getMeta(); const box = await caches.open('zia-quran');
+  for (let i = 0; i < meta.files.length; i++) for (const kind of meta.tarjama ? ['para', 'tarjama'] : ['para']) { const had = Object.keys(files), sha12 = (kind === 'para' ? meta.files[i].sha : meta.tarjama.files[i]).slice(0, 12), url = `quran/${kind}-${String(i + 1).padStart(2, '0')}.json?v=${sha12}`; if (await box.match(url)) continue; await getFile(i, kind, kind === 'para' ? undefined : meta.tarjama.files[i]); if (!had.includes(url)) delete files[url]; await new Promise(r => setTimeout(r, 60)); }
+  await getFont(); }
+return { keepAll, paraPages, view, mount, card, place, lay, credits, flush, wordsOf, loadHist, marked, openAt, ayahWords, audioUrl, saveTest, removeTest, waiting, store, KIND, listen, half, queued: () => (store.get(qKey()) || []).filter(r => r.marks), loaded: sid => !!hist[sid], tests: sid => tests[sid] || [], testsOn: () => testsOn, pageNo: pn, surahName: s => SURAH[s - 1],
   ayahName: (s, a) => +s > 1 ? `${SURAH[s - 1]}, ayah ${a}` : +a === 1 ? 'Al-Fatihah, Bismillah' : `Al-Fatihah, ayah ${a - 1}`, // as the print numbers them
   reset: () => { lisClose(); S = null; hist = {}; tests = {}; } };
 };

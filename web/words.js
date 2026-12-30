@@ -29,7 +29,6 @@ function view(sid){
   const act = !list.length ? '' : canMark() ? (mz.testsOn() ? `<button class="pri" data-wa="test">Start revision test (${plural(list.length, 'word')})</button>` : '')
     : isP() ? '' : `<button class="pri" data-wa="practise">Practise ${W.show === 'clear' ? 'again' : 'these'} (${plural(list.length, 'word')})</button>`;
   return `${back}<div class="bar"><h2 class="grow">${isS() ? 'My marked words' : first(sid) + "'s marked words"}</h2></div>
-  ${mz.waiting() ? `<div class="alert"><b class="grow">Something is saved on this phone but not sent yet.</b><button class="sm" data-wa="send">Send now</button></div>` : ''}
   ${half ? `<div class="alert"><b class="grow">A revision test is not finished (${Object.keys(half.ans).length} heard).</b><button class="sm pri" data-wa="resume">Continue it</button><button class="sm" data-wa="drop">Throw it away</button></div>` : ''}
   ${canMark() && !mz.testsOn() ? '<div class="alert">Revision tests turn on after the principal runs the database script 0010.</div>' : ''}
   ${!every.length ? `<div class="empty"><h3>No words are marked yet</h3><p>${canMark() ? `Open the Quran, press Sabaq, Sabqi or Manzil, and touch each word where ${first(sid)} makes a mistake or stops. Each one is then listed here.` : 'When the teacher marks a word in the Quran while listening, it appears here with a link to its place.'}</p><p>Counts entered in the register are numbers only. They have no words to show.</p><p><button class="pri" data-go="q-${esc(sid)}">Open Quran</button></p></div>` : `
@@ -112,7 +111,7 @@ async function click(b){
   if (a === 'save') { b.disabled = true; b.textContent = 'Saving…'; const sid = W.sid, me = W;
     const kept = await mz.saveTest({ id: r.id, student_id: sid, tested_on: r.date, heard_at: new Date().toISOString(), results: Object.entries(r.ans).map(([k, ok]) => ({ k, ok })) });
     if (!kept) { toast('This phone is out of storage, so the test could not be saved.'); render(); return; }
-    mz.store.set(tKey(sid), null); me.run = null; if (!mz.waiting()) toast('Revision test saved'); else if (!navigator.onLine) toast('No internet. Saved on this phone and sent when it returns.'); again(); }
+    mz.store.set(tKey(sid), null); me.run = null; if (!mz.waiting()) toast('Revision test saved'); else if (off.down) toast('No internet. Saved on this device and sent when it returns.'); again(); }
 }
 au.addEventListener('ended', again);
 addEventListener('hashchange', stop);
